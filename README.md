@@ -1,7 +1,8 @@
 # FluenceZESpy
 Fluence ZE Spy Application that uses a bluetooth OBD dongle compatible with ELM327 version 1.5.
 
-For more information visit: http://canze.fisch.lu/team/alexandre-moleiro/
+# Compiled APK here, there will be no more updates to the App. You are free to use the source code.
+https://github.com/avataranedotas/FluenceZESpy/raw/refs/heads/master/Fluence_ZE_Spy_1.0.8.apk
 
 # VERY IMPORTANT
 Before you download and use this software consider the following: you are interfering with your car and doing that with hardware and software beyond your control created by interested amateurs in this field. 
