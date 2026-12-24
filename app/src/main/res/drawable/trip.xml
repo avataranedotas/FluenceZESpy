@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a pin, a dotted way and a van -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="80dp"
+    android:height="32dp"
+    android:viewportWidth="80"
+    android:viewportHeight="32">
+    <path
+        android:strokeColor="#000000"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M7,15L7,26M3,10a4,4 0 1,0 8,0a4,4 0 1,0 -8,0" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M13,24h2.5v2.5h-2.5zM19,24h2.5v2.5h-2.5zM25,24h2.5v2.5h-2.5zM31,24h2.5v2.5h-2.5z" />
+    <path
+        android:strokeColor="#000000"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round"
+        android:pathData="M43,25L39,25L39,8Q39,6 41,6L59,6L67,14L74,16Q77,17 77,20L77,25L72,25M50,25L65,25M59,6L58,14L67,14" />
+    <path
+        android:strokeColor="#000000"
+        android:strokeWidth="2"
+        android:pathData="M43,25a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0M65,25a3.5,3.5 0 1,0 7,0a3.5,3.5 0 1,0 -7,0" />
+</vector>

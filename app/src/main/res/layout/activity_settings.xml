@@ -22,6 +22,36 @@
         android:id="@+id/layoutContainerScroller" android:orientation="vertical"
         android:measureWithLargestChild="false">
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#d7e2e2"
+        android:text="@string/connection_setting"
+        android:textAppearance="?android:attr/textAppearanceMedium"
+        android:textColor="#000000" />
+
+    <RadioGroup
+        android:id="@+id/connectionType"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#d7e2e2"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/connectionBluetooth"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginEnd="24dp"
+            android:text="@string/connection_bluetooth"
+            android:textColor="#000000" />
+
+        <RadioButton
+            android:id="@+id/connectionWlan"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:text="@string/connection_wlan"
+            android:textColor="#000000" />
+    </RadioGroup>
 
     <TextView
         android:layout_width="fill_parent"
@@ -41,6 +71,256 @@
         android:background="#d7e2e2"
         android:popupTheme="@android:color/holo_blue_light"
         />
+
+    <LinearLayout
+        android:id="@+id/wlanSettings"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#d7e2e2"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:labelFor="@+id/wlanHost"
+                    android:text="@string/wlan_host"
+                    android:textColor="#444444"
+                    android:textSize="12sp" />
+
+                <EditText
+                    android:id="@+id/wlanHost"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:maxLines="1"
+                    android:minHeight="48dp"
+                    android:textColor="#000000"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="96dp"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:labelFor="@+id/wlanPort"
+                    android:text="@string/wlan_port"
+                    android:textColor="#444444"
+                    android:textSize="12sp" />
+
+                <EditText
+                    android:id="@+id/wlanPort"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:importantForAutofill="no"
+                    android:inputType="number"
+                    android:maxLength="5"
+                    android:minHeight="48dp"
+                    android:textColor="#000000"
+                    android:textSize="16sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/wlan_hint"
+            android:textColor="#444444"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#d7e2e2"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp">
+
+        <Button
+            android:id="@+id/connectionTest"
+            style="@style/Widget.AppCompat.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/connection_test"
+            android:textAllCaps="false" />
+
+        <TextView
+            android:id="@+id/connectionResult"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:textSize="14sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- The simulation is only made visible in debug builds -->
+    <CheckBox
+        android:layout_width="fill_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/simulation_setting"
+        android:id="@+id/checkBoxSimulation"
+        android:background="#ffcc80"
+        android:visibility="gone"
+        android:onClick="onCheckboxClicked"/>
+
+    <LinearLayout
+        android:id="@+id/simulationSource"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#ffcc80"
+        android:orientation="vertical"
+        android:paddingStart="32dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
+
+        <RadioButton
+            android:id="@+id/simulationSynthetic"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="40dp"
+            android:text="@string/simulation_synthetic"
+            android:textColor="#000000" />
+
+        <LinearLayout
+            android:id="@+id/simulationDrive"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:foreground="?android:attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/simulationRecorded"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/replay_drive" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/replay_drive"
+                    android:textColor="#000000" />
+
+                <TextView
+                    android:id="@+id/simulationDriveSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#444444"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="12dp"
+                android:importantForAccessibility="no"
+                android:text="\u203A"
+                android:textColor="#000000"
+                android:textSize="22sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <CheckBox
+        android:layout_width="fill_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/traffic_log_setting"
+        android:id="@+id/checkBoxTrafficLog"
+        android:background="#ffe0b2"
+        android:onClick="onCheckboxClicked"/>
+
+    <LinearLayout
+        android:id="@+id/diagnosticFiles"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:background="#ffe0b2"
+        android:foreground="?android:attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp">
+
+        <ImageView
+            android:id="@+id/diagnosticFilesIcon"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_download" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/diagnosticFilesTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/diagnostic_files_setting"
+                android:textColor="#000000" />
+
+            <TextView
+                android:id="@+id/diagnosticFilesSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="#444444"
+                android:textSize="12sp" />
+
+            <ProgressBar
+                android:id="@+id/diagnosticFilesProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="8dp"
+                android:max="100"
+                android:progressBackgroundTint="#8d6e3f"
+                android:progressTint="#2e7d6e"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/diagnosticFilesArrow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="12dp"
+            android:importantForAccessibility="no"
+            android:text="\u203A"
+            android:textColor="#000000"
+            android:textSize="22sp" />
+    </LinearLayout>
 
     <CheckBox
         android:layout_width="fill_parent"
@@ -86,20 +366,11 @@
             android:onClick="onCheckboxClicked"
             android:text="Switch mode" />
 
-
-        <CheckBox
-            android:id="@+id/checkboxalttrip"
-            android:layout_width="fill_parent"
-            android:layout_height="wrap_content"
-            android:background="#f1eed2"
-            android:onClick="onCheckboxClicked"
-            android:text="Alternative Trip Meter Mode" />
-
         <CheckBox
             android:id="@+id/checkboxmiles"
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
-            android:background="#d7e2e2"
+            android:background="#f1eed2"
             android:onClick="onCheckboxClicked"
             android:text="Distance/Speed in miles" />
 
@@ -111,7 +382,7 @@
             android:text="Consumption Units"
             android:id="@+id/textunits"
             android:textColor="#000000"
-            android:background="#f1eed2"
+            android:background="#d7e2e2"
             android:layout_below="@+id/checkboxmiles"/>
 
 
@@ -122,7 +393,7 @@
             android:layout_below="@+id/textunits"
 
             android:prompt="@string/spinner_units"
-            android:background="#f1eed2"
+            android:background="#d7e2e2"
             android:popupTheme="@android:color/holo_blue_light"
 
             android:spinnerMode="dialog" />
@@ -144,7 +415,7 @@
         android:text="Select Day/Night Mode"
         android:id="@+id/textdaynightmode"
         android:textColor="#000000"
-            android:background="#d7e2e2"
+            android:background="#f1eed2"
         android:layout_below="@+id/unitsspinner"/>
 
         <Spinner
@@ -154,55 +425,71 @@
         android:layout_below="@+id/textdaynightmode"
 
         android:prompt="@string/spinner_night"
-        android:background="#d7e2e2"
+        android:background="#f1eed2"
         android:popupTheme="@android:color/holo_blue_light"
 
         android:spinnerMode="dialog" />
 
-
-
         <TextView
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
-
-            android:text="Battery type"
-            android:id="@+id/batterytypetext"
+            android:text="@string/spinner_car"
+            android:id="@+id/textcar"
             android:textColor="#000000"
-            android:background="#f1eed2"
-            android:layout_below="@+id/textdaynightmode"/>
-
+            android:background="#d7e2e2" />
 
         <Spinner
             android:layout_width="fill_parent"
             android:layout_height="wrap_content"
-            android:id="@+id/batteryspinner"
-            android:layout_below="@+id/batterytype"
-
-            android:prompt="@string/spinner_battery"
-            android:background="#f1eed2"
+            android:id="@+id/carspinner"
+            android:prompt="@string/spinner_car"
+            android:background="#d7e2e2"
             android:popupTheme="@android:color/holo_blue_light"
-
             android:spinnerMode="dialog" />
 
+        <LinearLayout
+            android:id="@+id/projectPage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#f0ecd0"
+            android:foreground="?android:attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
 
+                <TextView
+                    android:id="@+id/version"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="#000000" />
 
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/project_page"
+                    android:textColor="#00695c"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="8dp"
+                android:layout_marginEnd="12dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_open_link" />
+        </LinearLayout>
 
     </LinearLayout>
 
     </ScrollView>
-
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:textAppearance="?android:attr/textAppearanceSmall"
-        android:text="Version"
-        android:id="@+id/version"
-        android:layout_alignParentBottom="true"
-        android:layout_alignParentRight="true"
-        android:layout_alignParentEnd="true" />
-
 
 </RelativeLayout>

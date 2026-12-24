@@ -1,57 +1,80 @@
 package pt.alexmol.fluencezespy;
 
+import android.graphics.Canvas;
 import android.graphics.Color;
-import android.support.v7.app.AppCompatActivity;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import androidx.appcompat.app.AppCompatActivity;
 import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.WindowManager;
 import android.widget.TextView;
 
-
 import com.github.mikephil.charting.charts.BarChart;
+import com.github.mikephil.charting.components.AxisBase;
 import com.github.mikephil.charting.components.XAxis;
 import com.github.mikephil.charting.components.YAxis;
 import com.github.mikephil.charting.data.BarData;
 import com.github.mikephil.charting.data.BarDataSet;
 import com.github.mikephil.charting.data.BarEntry;
-import com.github.mikephil.charting.formatter.YAxisValueFormatter;
-import com.squareup.otto.Subscribe;
+import com.github.mikephil.charting.formatter.ValueFormatter;
+import com.github.mikephil.charting.interfaces.datasets.IBarDataSet;
+import com.github.mikephil.charting.renderer.XAxisRenderer;
+import com.github.mikephil.charting.utils.MPPointF;
+import com.github.mikephil.charting.utils.Transformer;
+import com.github.mikephil.charting.utils.Utils;
+import com.github.mikephil.charting.utils.ViewPortHandler;
 
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 
-public class BatteryVoltages extends AppCompatActivity {
+import pt.alexmol.fluencezespy.KangooSignals.Index;
 
+/**
+ * The voltages of the 96 cells as a bar chart
+ */
+public class BatteryVoltages extends AppCompatActivity implements MyBus.Listener {
 
-
-    private String[] celulas;
+    //V, the scale of the chart depends on the highest and the lowest cell
     private float maisalta;
     private float maisbaixa;
     private float inicio;
     private float fim;
     private int intervalo;
-    private int lowest = 9999;
-    private int highest = 0;
 
+    private BarChart mBarChart;
 
-    private static BarChart mBarChart;
+    private static final int CELL_COUNT = KangooSignals.CELLS;
 
-    private int coresbarras[];
+    // 25% of the space reserved for each cell is left empty
+    private static final float BAR_WIDTH = 0.75f;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        //the system has restarted the app with this screen, but the values are loaded by MainActivity
+        if (MainActivity.valoresmemorizados == null) {
+            finish();
+            return;
+        }
 
+        MainActivity.applyAutomaticNightMode(this);
         if (MainActivity.noite) setContentView(R.layout.activity_battery_voltages_noite);
         else setContentView(R.layout.activity_battery_voltages);
+        EdgeToEdgeHelper.apply(this);
 
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
 
-        MyBus.getInstance().register(this);
+        mBarChart = (BarChart) findViewById(R.id.chart);
+        setUpChart();
 
+        MyBus.getInstance().register(this);
+        registered = true;
     }
+
+    private boolean registered = false;
 
 
     @Override
@@ -60,7 +83,9 @@ public class BatteryVoltages extends AppCompatActivity {
 
 
         //indica à task que não está em pausa
-        MyBus.getInstance().post(new MainTaskResultEvent(1));
+        BTELMAsyncTask.setPausaMain(false);
+
+        ElmSimulation.showLabel(this);
 
 
 
@@ -71,173 +96,8 @@ public class BatteryVoltages extends AppCompatActivity {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
 
-
-        //actualizagrafico();
-
-
-
-        obtemintervalo();
-
-
-
-        mBarChart = (BarChart) findViewById(R.id.chart);
-
-
-
-
-
-        //dados para o gráfico
-
-        ArrayList<BarEntry> tensoescelulas = new ArrayList<BarEntry>();
-        //ArrayList<Entry> outratreta = new ArrayList<Entry>();
-
-        for (int i=0; i<=95;i++) {
-            float tensao;
-            if ( MainActivity.tensoesdascelulas[i] != Short.MAX_VALUE) tensao = (MainActivity.tensoesdascelulas[i])/1000.0f;
-            else tensao = 0.0f;
-            BarEntry dado = new BarEntry(tensao,i);
-            tensoescelulas.add(dado);
-
-        }
-
-
-        for (int i=0; i<=95;i++) {
-             //encontrar highest
-            if (MainActivity.tensoesdascelulas[i] > highest) highest = MainActivity.tensoesdascelulas[i];
-            //encontrar lowest
-            if (MainActivity.tensoesdascelulas[i] < lowest) lowest = MainActivity.tensoesdascelulas[i];
-
-        }
-
-
-
-
-
-        int azul = getResources().getColor(R.color.azul);
-        int vermelho = getResources().getColor(R.color.vermelho);
-        int verde = getResources().getColor(R.color.verde);
-        int laranja = getResources().getColor(R.color.laranja);
-        int amarelo = getResources().getColor(R.color.amarelo);
-
-
-
-        BarDataSet setComp1 = new BarDataSet(tensoescelulas,"Volts");
-        setComp1.setAxisDependency(YAxis.AxisDependency.LEFT);
-
-        setComp1.setDrawValues(false);
-
-
-        //calcular JV
-
-        int jv = 0;
-
-        if (MainActivity.tipobateria==0) {
-
-            jv = (int) ((2.5 * MainActivity.valoresmemorizados[12] / 100 - 0.144 * MainActivity.valoresmemorizados[36]) / 96.0 * 1000.0);
-        }
-
-        if (MainActivity.tipobateria==1) {
-
-            jv = (int) ((2.5 * MainActivity.valoresmemorizados[7] / 2 - 1.44 * MainActivity.valoresmemorizados[36]) / 96.0 * 1000.0);
-        }
-
-
-
-        //criar uma array de ints com as 96 cores
-
-        coresbarras = new int[96];
-
-        for (int i=0; i<=95;i++) {
-            coresbarras[i] = azul;
-            if ( MainActivity.shuntscelulas[i] == true) coresbarras[i] = verde;
-            //if ( MainActivity.tensoesdascelulas[i] < MainActivity.valoresmemorizados[76]) coresbarras[i] = amarelo;
-            //if ( MainActivity.tensoesdascelulas[i] < MainActivity.valoresmemorizados[38]) coresbarras[i] = laranja;
-            if ( MainActivity.tensoesdascelulas[i] < jv && MainActivity.tensoesdascelulas[i] < 3.7) coresbarras[i] = vermelho;
-
-        }
-
-
-        setComp1.setColors(coresbarras);
-
-        setComp1.setBarSpacePercent(25.0f);
-
-
-
-
-
-
-        ArrayList<BarDataSet> dataSets = new ArrayList<BarDataSet>();
-        dataSets.add(setComp1);
-
-        ArrayList<String> xVals = new ArrayList<String>();
-
-        for (int i=1; i<=96;i++) {
-            xVals.add(Integer.toString(i));
-        }
-
-        BarData data = new BarData(xVals, dataSets);
-
-        //eixo X
-        mBarChart.getXAxis().setAxisLineWidth(3.0f);
-        mBarChart.getXAxis().setAxisLineColor(Color.BLACK);
-        mBarChart.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
-        mBarChart.getXAxis().setGridColor(Color.GRAY);
-        mBarChart.getXAxis().setDrawGridLines(false);
-        //mBarChart.getXAxis().enableGridDashedLine(10.0F, 10.0F, 0.0F);
-
-        //eixo Y esquerda
-        mBarChart.getAxis(setComp1.getAxisDependency()).setStartAtZero(false);
-        mBarChart.getAxis(setComp1.getAxisDependency()).setAxisMaxValue(fim);
-        mBarChart.getAxis(setComp1.getAxisDependency()).setAxisMinValue(inicio);
-        mBarChart.getAxis(setComp1.getAxisDependency()).setValueFormatter(new MyYAxisValueFormatter());
-
-        mBarChart.getAxis(setComp1.getAxisDependency()).setLabelCount(intervalo, true);
-
-        //mBarChart.getAxis(setComp1.getAxisDependency()).setSpaceTop(100f);
-
-        //eixo Y direita
-        //mBarChart.getAxisRight().setStartAtZero(false);
-        //mBarChart.getAxisRight().setAxisMaxValue(4.200001f);
-        //mBarChart.getAxisRight().setAxisMinValue(3.0f);
-        //mBarChart.getAxisRight().setDrawGridLines(false);
-        //mBarChart.getAxisRight().setValueFormatter(new MyYAxisValueFormatter());
-
-        //mBarChart.getAxisRight().setLabelCount(13, true);
-
-        mBarChart.getAxisRight().setEnabled(false);
-
-
-        mBarChart.getLegend().setEnabled(false);
-
-        mBarChart.setDescription("");
-
-
-
-
-        if (MainActivity.noite) {
-
-            mBarChart.setBackgroundColor(Color.BLACK);
-
-            mBarChart.setDrawGridBackground(false);
-
-            mBarChart.getAxis(setComp1.getAxisDependency()).setTextColor(Color.WHITE);
-
-            mBarChart.getXAxis().setTextColor(Color.WHITE);
-
-
-        }
-
-
-
-        mBarChart.setData(data);
-
-        mBarChart.invalidate(); // refresh
-
-
-        actualizarvalores(MainActivity.valoresmemorizados);
-
-
-
+        updateChart();
+        updateValues();
     }
 
 
@@ -246,7 +106,7 @@ public class BatteryVoltages extends AppCompatActivity {
         super.onPause();
 
         //indica à asynctask que vai entrar em pausa
-        MyBus.getInstance().post(new MainTaskResultEvent(2));
+        BTELMAsyncTask.setPausaMain(true);
 
     }
 
@@ -254,7 +114,7 @@ public class BatteryVoltages extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
 
-        MyBus.getInstance().unregister(this);
+        if (registered) MyBus.getInstance().unregister(this);
     }
 
     @Override
@@ -283,358 +143,125 @@ public class BatteryVoltages extends AppCompatActivity {
     }
 
 
+    @Override
+    public void onBusEvent(Object event) {
+        if (!(event instanceof BTELMTaskResultEvent)) return;
+        MainActivity.storeValue((BTELMTaskResultEvent) event);
+        int[] result = ((BTELMTaskResultEvent) event).getResult();
 
+        //the last voltage and the last shunt
+        if (result[0] == KangooSignals.EVENT_CELL_VOLTAGE + CELL_COUNT - 1
+                || result[0] == KangooSignals.EVENT_CELL_SHUNT + CELL_COUNT - 1) updateChart();
 
-    //quando for necessário receber directamente actualizações da btelmasynctask
-
-    @Subscribe
-    public void recebereventos (BTELMTaskResultEvent event) {
-
-        //evento de recepção de valores para memorizar
-        //100 corresponde ao indice 0
-        if (event.getResult()[0]>=100 && event.getResult()[0]<300 ) {
-            MainActivity.valoresmemorizados[  ( event.getResult()[0] -100)  ]=event.getResult()[1];
-
-        }
-
-
-        //evento de recepção de tensões de células para memorizar
-        //501 corresponde ao indice 0
-        if (event.getResult()[0]>=501 &&  event.getResult()[0]<=596) {
-            MainActivity.tensoesdascelulas[  ( event.getResult()[0] -501)  ]= (short) event.getResult()[1];
-
-        }
-
-        //se receber o 596 pode actualizar o gráfico
-        if (event.getResult()[0]==596) {
-
-            actualizagrafico();
-
-        }
-
-
-        //evento actualização de páginas
-        if (event.getResult()[0]==3 && event.getResult()[1]==0 ) {
-
-
-            actualizarvalores(MainActivity.valoresmemorizados);
-
-
-        }
-
-
+        //update of the pages
+        if (result[0] == 3 && result[1] == 0) updateValues();
     }
 
 
+    //everything that does not depend on the values
+    private void setUpChart() {
 
-    //actualizar gráfico
-    private void actualizagrafico () {
+        XAxis xAxis = mBarChart.getXAxis();
+        xAxis.setAxisLineWidth(3.0f);
+        xAxis.setAxisLineColor(Color.BLACK);
+        xAxis.setPosition(XAxis.XAxisPosition.BOTTOM);
+        xAxis.setGridColor(Color.GRAY);
+        xAxis.setDrawGridLines(false);
+        xAxis.setValueFormatter(new CellNumberFormatter());
+        mBarChart.setXAxisRenderer(new CellAxisRenderer(mBarChart.getViewPortHandler(), xAxis,
+                mBarChart.getTransformer(YAxis.AxisDependency.LEFT)));
 
+        mBarChart.getAxisLeft().setValueFormatter(new MyYAxisValueFormatter());
+        mBarChart.getAxisRight().setEnabled(false);
+        mBarChart.getLegend().setEnabled(false);
+        mBarChart.getDescription().setEnabled(false);
+
+        // MPAndroidChart 3.x changed these defaults, keep the 2.x look
+        mBarChart.setMinOffset(10f);
+        mBarChart.setDrawGridBackground(true);
+
+        if (MainActivity.noite) {
+            mBarChart.setBackgroundColor(Color.BLACK);
+            mBarChart.setDrawGridBackground(false);
+            mBarChart.getAxisLeft().setTextColor(Color.WHITE);
+            xAxis.setTextColor(Color.WHITE);
+        }
+    }
+
+    //blue: normal, green: shunt active, red: low, see KangooValues.isLowCell()
+    private void updateChart() {
+
+        short[] cells = MainActivity.tensoesdascelulas;
+        double mean = KangooValues.meanOfCells(cells);
+
+        ArrayList<BarEntry> entries = new ArrayList<BarEntry>();
+        int[] colors = new int[CELL_COUNT];
+        StringBuilder low = new StringBuilder();
+
+        for (int i = 0; i < CELL_COUNT; i++) {
+            entries.add(new BarEntry(i, KangooValues.isCellVoltage(cells[i]) ? cells[i] / 1000.0f : 0.0f));
+
+            colors[i] = getResources().getColor(R.color.azul);
+            if (MainActivity.shuntscelulas[i]) colors[i] = getResources().getColor(R.color.verde);
+            if (KangooValues.isLowCell(cells[i], mean)) {
+                colors[i] = getResources().getColor(R.color.vermelho);
+                low.append(low.length() == 0 ? "" : ", ").append(i + 1);
+            }
+        }
+
+        BarDataSet dataSet = new BarDataSet(entries, "Volts");
+        dataSet.setAxisDependency(YAxis.AxisDependency.LEFT);
+        dataSet.setDrawValues(false);
+        dataSet.setColors(colors);
+
+        ArrayList<IBarDataSet> dataSets = new ArrayList<IBarDataSet>();
+        dataSets.add(dataSet);
+        BarData data = new BarData(dataSets);
+        data.setBarWidth(BAR_WIDTH);
 
         obtemintervalo();
-
-        mBarChart = (BarChart) findViewById(R.id.chart);
-
-
-        //dados para o gráfico
-
-        ArrayList<BarEntry> tensoescelulas = new ArrayList<BarEntry>();
-
-        for (int i=0; i<=95;i++) {
-            float tensao;
-            if ( MainActivity.tensoesdascelulas[i] != Short.MAX_VALUE) tensao = (MainActivity.tensoesdascelulas[i])/1000.0f;
-            else tensao = 0.0f;
-            BarEntry dado = new BarEntry(tensao,i);
-            tensoescelulas.add(dado);
-        }
-
-        int azul = getResources().getColor(R.color.azul);
-        int vermelho = getResources().getColor(R.color.vermelho);
-        int verde = getResources().getColor(R.color.verde);
-        int laranja = getResources().getColor(R.color.laranja);
-        int amarelo = getResources().getColor(R.color.amarelo);
-
-
-        BarDataSet setComp1 = new BarDataSet(tensoescelulas,"Volts");
-        setComp1.setAxisDependency(YAxis.AxisDependency.LEFT);
-        setComp1.setDrawValues(false);
-
-
-        //calcular JV
-
-        int jv = 0;
-
-        if (MainActivity.tipobateria==0) {
-
-            jv = (int) ((2.5 * MainActivity.valoresmemorizados[12] / 100 - 0.144 * MainActivity.valoresmemorizados[36]) / 96.0 * 1000.0);
-        }
-
-        if (MainActivity.tipobateria==1) {
-
-            jv = (int) ((2.5 * MainActivity.valoresmemorizados[7] / 2 - 1.44 * MainActivity.valoresmemorizados[36]) / 96.0 * 1000.0);
-        }
-
-
-
-
-        //criar uma array de ints com as 96 cores
-
-        coresbarras = new int[96];
-
-        for (int i=0; i<=95;i++) {
-            coresbarras[i] = azul;
-            if ( MainActivity.shuntscelulas[i] == true) coresbarras[i] = verde;
-            //if ( MainActivity.tensoesdascelulas[i] < MainActivity.valoresmemorizados[76]) coresbarras[i] = amarelo;
-            //if ( MainActivity.tensoesdascelulas[i] < MainActivity.valoresmemorizados[38]) coresbarras[i] = laranja;
-            if ( MainActivity.tensoesdascelulas[i] < jv && MainActivity.tensoesdascelulas[i] < 3.7) coresbarras[i] = vermelho;
-
-        }
-
-        //teste
-        //coresbarras[10] = ciano;
-        //coresbarras[90] = vermelho;
-
-        setComp1.setColors(coresbarras);
-        setComp1.setBarSpacePercent(25.0f);
-
-
-        ArrayList<BarDataSet> dataSets = new ArrayList<BarDataSet>();
-        dataSets.add(setComp1);
-
-        ArrayList<String> xVals = new ArrayList<String>();
-
-        for (int i=1; i<=96;i++) {
-            xVals.add(Integer.toString(i));
-        }
-
-        BarData data = new BarData(xVals, dataSets);
-
-        /*
-        //eixo X
-        mBarChart.getXAxis().setAxisLineWidth(3.0f);
-        mBarChart.getXAxis().setAxisLineColor(Color.BLACK);
-        mBarChart.getXAxis().setPosition(XAxis.XAxisPosition.BOTTOM);
-        mBarChart.getXAxis().setGridColor(Color.GRAY);
-        mBarChart.getXAxis().setDrawGridLines(false);
-        //mBarChart.getXAxis().enableGridDashedLine(10.0F, 10.0F, 0.0F);
-
-        //eixo Y esquerda
-        mBarChart.getAxis(setComp1.getAxisDependency()).setStartAtZero(false);
-        */
-        mBarChart.getAxis(setComp1.getAxisDependency()).setAxisMaxValue(fim);
-        mBarChart.getAxis(setComp1.getAxisDependency()).setAxisMinValue(inicio);
-
-        //mBarChart.getAxis(setComp1.getAxisDependency()).setValueFormatter(new MyYAxisValueFormatter());
-
-        mBarChart.getAxis(setComp1.getAxisDependency()).setLabelCount(intervalo, true);
-
-        /*
-        //mBarChart.getAxis(setComp1.getAxisDependency()).setSpaceTop(100f);
-
-        //eixo Y direita
-        //mBarChart.getAxisRight().setStartAtZero(false);
-        //mBarChart.getAxisRight().setAxisMaxValue(4.200001f);
-        //mBarChart.getAxisRight().setAxisMinValue(3.0f);
-        //mBarChart.getAxisRight().setDrawGridLines(false);
-        //mBarChart.getAxisRight().setValueFormatter(new MyYAxisValueFormatter());
-
-        //mBarChart.getAxisRight().setLabelCount(13, true);
-
-        mBarChart.getAxisRight().setEnabled(false);
-
-
-        mBarChart.getLegend().setEnabled(false);
-
-        mBarChart.setDescription("");
-        */
-
+        mBarChart.getAxisLeft().setAxisMaximum(fim);
+        mBarChart.getAxisLeft().setAxisMinimum(inicio);
+        mBarChart.getAxisLeft().setLabelCount(intervalo, true);
 
         mBarChart.setData(data);
-
         mBarChart.invalidate(); // refresh
 
-
-
+        String report = "";
+        if (KangooValues.isKnown(mean)) {
+            report = "Low cells (" + KangooValues.LOW_CELL_BELOW_MEAN + "mV below mean): "
+                    + (low.length() == 0 ? "none" : low);
+        }
+        ((TextView) findViewById(R.id.cell_report)).setText(report);
     }
 
+    private void updateValues() {
 
-    //actualizar valores
-    private void actualizarvalores(int[] arrayv) {
+        KangooValues car = new KangooValues(MainActivity.valoresmemorizados);
+        boolean miles = MainActivity.MilesModeMain;
 
+        ((TextView) findViewById(R.id.battery_information)).setText(
+                "SoC:" + KangooValues.text(car.soc(), 2, "%") + "    "
+                + "Dash SoC:" + KangooValues.text(car.dashboardSoc(), 0, "%") + "    "
+                + "SoH:" + KangooValues.text(car.stateOfHealth(), 1, "%") + "    "
+                + KangooValues.text(car.capacity(), 3, "Ah") + "    "
+                + "OdoBat:" + KangooValues.distanceText(car.batteryMileage(), 0, miles) + " / "
+                + car.count(Index.LIFETIME_ENERGY, "kWh") + "    "
+                + "OdoCar:" + KangooValues.distanceText(car.odometer(), 0, miles));
 
-
-
-
-
-        TextView view = (TextView) findViewById(R.id.battery_information);
-        String texto = "";
-
-        //Soc
-        if (MainActivity.valoresmemorizados[0]!=Integer.MAX_VALUE) {
-            double temp = ((double) arrayv[0]) / 100.0;
-            texto = texto + "SoC:"+String.format("%3.2f", temp) + "%    ";
-        }
-
-        //Real SoC
-        if (MainActivity.valoresmemorizados[15]!=Integer.MAX_VALUE) {
-            double temp = ((double) arrayv[15]) / 10000.0;
-            texto = texto + "REAL SoC:"+String.format("%2.3f", temp) + "%    ";
-        }
-
-        //Health
-        if (MainActivity.valoresmemorizados[18]!=Integer.MAX_VALUE) {
-            double temp = ((double) arrayv[18]) / 2.0;
-            texto = texto + "SoH:"+String.format("%3.1f", temp) + "%    ";
-        }
-
-        //Ah
-        if (MainActivity.valoresmemorizados[16]!=Integer.MAX_VALUE) {
-            double temp = ((double) arrayv[16]) / 10000.0;
-            texto = texto + String.format("%2.3f", temp) + "Ah    ";
-        }
-
-        //odoBat km
-        if (MainActivity.valoresmemorizados[19] != Integer.MAX_VALUE) {
-            texto = texto + "OdoBat:";
-            double temp;
-            if (!MainActivity.MilesModeMain)
-            {
-                temp = ((double) MainActivity.valoresmemorizados[19]) / 1.0;
-                if (MainActivity.valoresmemorizados[19]<65535) texto = texto + ((int) temp) + "km / ";
-                else texto = texto + ">65535km / ";
-            }
-            else {
-                temp = ((double) MainActivity.valoresmemorizados[19]) / 1.609344;
-                if (MainActivity.valoresmemorizados[19]<65535) texto = texto + ((int) temp) + "mi / ";
-                else texto = texto + (">40721mi / ");
-            }
-
-
-        }
-
-        //Ageing counter
-        if (MainActivity.valoresmemorizados[20]!=Integer.MAX_VALUE) {
-            texto = texto + arrayv[20]+ "kWh    ";
-        }
-
-
-        //odoCar
-        if (MainActivity.valoresmemorizados[66]!=Integer.MAX_VALUE) {
-
-            if (!MainActivity.MilesModeMain) texto = texto + "OdoCar:" + (arrayv[66] / 100) + "km";
-            else  texto = texto + "OdoCar:" + (int)( ((double)arrayv[66]) / 160.9344) + "mi";
-        }
-
-
-        /*
-        //JV
-        if (MainActivity.valoresmemorizados[12]!=Integer.MAX_VALUE && MainActivity.valoresmemorizados[36]!=Integer.MAX_VALUE) {
-            int jv = (int) ((2.5 * MainActivity.valoresmemorizados[12] / 100 - 0.144 * MainActivity.valoresmemorizados[36]) / 96.0 * 1000.0);
-            texto = texto + "JV:" + jv + "mV    ";
-        }
-
-        //weak cell
-        if (MainActivity.valoresmemorizados[38]!=Integer.MAX_VALUE) {
-            texto = texto + "WC:"+ arrayv[38]+ "mV    ";
-        }
-        */
-
-
-        view.setText(texto);
-
-
-
-        view = (TextView) findViewById(R.id.cell_information);
-        texto = "";
-
-
-
-        if (MainActivity.tipobateria==0) {
-
-            if (MainActivity.valoresmemorizados[37] != Integer.MAX_VALUE && MainActivity.valoresmemorizados[36] != Integer.MAX_VALUE && MainActivity.valoresmemorizados[7] != Integer.MAX_VALUE) {
-                double temp = ((double) arrayv[37]) / 1000.0;
-                texto = texto + String.format("%1.3f", temp) + "V      ";
-
-                temp = ((double) arrayv[12]) / 100.0 / 96.0;
-                texto = texto + String.format("%1.3f", temp) + "V      ";
-
-                temp = ((double) arrayv[36]) / 1000.0;
-                texto = texto + String.format("%1.3f", temp) + "V      ";
-
-                texto = texto + (arrayv[36] - arrayv[37]) + "mV";
-
-            }
-        }
-
-        if (MainActivity.tipobateria==1) {
-
-
-            for (int i=0; i<=95;i++) {
-                //encontrar highest
-                if (MainActivity.tensoesdascelulas[i] > highest) highest = MainActivity.tensoesdascelulas[i];
-                //encontrar lowest
-                if (MainActivity.tensoesdascelulas[i] < lowest) lowest = MainActivity.tensoesdascelulas[i];
-
-            }
-
-            if (MainActivity.valoresmemorizados[7] != Integer.MAX_VALUE) {
-                double temp = ((double) lowest) / 1000.0;
-                texto = texto + String.format("%1.3f", temp) + "V      ";
-
-                temp = ((double) arrayv[7]) / 2.0 / 96.0;
-                texto = texto + String.format("%1.3f", temp) + "V      ";
-
-                temp = ((double) highest) / 1000.0;
-                texto = texto + String.format("%1.3f", temp) + "V      ";
-
-                texto = texto + ((highest - lowest)) + "mV";
-
-            }
-        }
-
-
-
-
-
-
-
-        view.setText(texto);
-
-
-
-
-
+        ((TextView) findViewById(R.id.cell_information)).setText(
+                KangooValues.text(car.lowestCell(), 3, "V") + "      "
+                + KangooValues.text(car.meanCell(), 3, "V") + "      "
+                + KangooValues.text(car.highestCell(), 3, "V") + "      "
+                + KangooValues.text(car.cellDifference(), 0, "mV"));
     }
 
 
     private void obtemintervalo() {
 
-        if (MainActivity.tipobateria==0) {
-
-            //células alta e baixa
-            if (MainActivity.valoresmemorizados[36] != Integer.MAX_VALUE)
-                maisalta = (float) (MainActivity.valoresmemorizados[36]) / 1000.0f;
-            else maisalta = 4.0f;
-            if (MainActivity.valoresmemorizados[37] != Integer.MAX_VALUE)
-                maisbaixa = (float) (MainActivity.valoresmemorizados[37]) / 1000.0f;
-            else maisbaixa = 3.9f;
-
-        }
-
-
-        if (MainActivity.tipobateria==1) {
-
-            //células alta e baixa
-            if (MainActivity.valoresmemorizados[36] != Integer.MAX_VALUE)
-                maisalta = (float) (MainActivity.valoresmemorizados[36]) / 100.0f;
-            else maisalta = 4.0f;
-            if (MainActivity.valoresmemorizados[37] != Integer.MAX_VALUE)
-                maisbaixa = (float) (MainActivity.valoresmemorizados[37]) / 100.0f;
-            else maisbaixa = 3.9f;
-
-        }
-
-
+        KangooValues car = new KangooValues(MainActivity.valoresmemorizados);
+        maisalta = KangooValues.isKnown(car.highestCell()) ? (float) car.highestCell() : 4.0f;
+        maisbaixa = KangooValues.isKnown(car.lowestCell()) ? (float) car.lowestCell() : 3.9f;
 
         //calculo do inicio e fim de escala para dar 500mV de gama excepto em casos expeciais
 
@@ -717,9 +344,7 @@ public class BatteryVoltages extends AppCompatActivity {
     }
 
 
-
-
-    public class MyYAxisValueFormatter implements YAxisValueFormatter {
+    public class MyYAxisValueFormatter extends ValueFormatter {
 
         private DecimalFormat mFormat;
 
@@ -728,10 +353,74 @@ public class BatteryVoltages extends AppCompatActivity {
         }
 
         @Override
-        public String getFormattedValue(float value, YAxis yAxis) {
+        public String getAxisLabel(float value, AxisBase axis) {
             // write your logic here
             // access the YAxis object to get more information
             return mFormat.format(value) + "V"; // e.g. append a dollar-sign
+        }
+    }
+
+
+    // x values are the zero based cell indexes, the labels show the cell numbers 1 to 96
+    private static class CellNumberFormatter extends ValueFormatter {
+
+        @Override
+        public String getAxisLabel(float value, AxisBase axis) {
+            return Integer.toString(Math.round(value) + 1);
+        }
+    }
+
+
+    /**
+     * Reproduces the x axis labels of MPAndroidChart 2.x: every n-th cell is labelled, starting
+     * with the first one, where n is the smallest step that leaves enough room for the labels at
+     * the current zoom level. The 3.x default only uses about 6 "round" values.
+     */
+    private static class CellAxisRenderer extends XAxisRenderer {
+
+        // 2.x reserved the average label length plus 4 characters for each label
+        private static final String LABEL_SPACE = "hhhhhh";
+
+        private final Rect textBounds = new Rect();
+
+        CellAxisRenderer(ViewPortHandler viewPortHandler, XAxis xAxis, Transformer trans) {
+            super(viewPortHandler, xAxis, trans);
+        }
+
+        @Override
+        protected void computeAxisValues(float min, float max) {
+            mAxisLabelPaint.setTypeface(mXAxis.getTypeface());
+            mAxisLabelPaint.setTextSize(mXAxis.getTextSize());
+
+            // the content width is not known before the first layout
+            int step = CELL_COUNT;
+            float width = mViewPortHandler.contentWidth() * mViewPortHandler.getScaleX();
+            if (width > 0) {
+                int labelWidth = Math.round(Utils.calcTextSize(mAxisLabelPaint, LABEL_SPACE).width);
+                step = (int) Math.ceil(CELL_COUNT * labelWidth / width);
+                step = Math.max(1, Math.min(CELL_COUNT, step));
+            }
+
+            int first = Math.max(0, (int) Math.ceil(min / step)) * step;
+            int last = Math.min(CELL_COUNT - 1, (int) Math.floor(max));
+            int count = last < first ? 0 : (last - first) / step + 1;
+
+            mXAxis.mEntries = new float[count];
+            mXAxis.mEntryCount = count;
+            for (int i = 0; i < count; i++) mXAxis.mEntries[i] = first + i * step;
+
+            computeSize();
+        }
+
+        // 3.x places the text lower than 2.x, which would cut it off at the bottom of the chart.
+        // Only valid for unrotated labels below the chart.
+        @Override
+        protected void drawLabel(Canvas c, String formattedLabel, float x, float y, MPPointF anchor, float angleDegrees) {
+            mAxisLabelPaint.getTextBounds(formattedLabel, 0, formattedLabel.length(), textBounds);
+            Paint.Align align = mAxisLabelPaint.getTextAlign();
+            mAxisLabelPaint.setTextAlign(Paint.Align.LEFT);
+            c.drawText(formattedLabel, x - textBounds.left - textBounds.width() * 0.5f, y - textBounds.top, mAxisLabelPaint);
+            mAxisLabelPaint.setTextAlign(align);
         }
     }
 

@@ -17,7 +17,7 @@
         android:layout_height="wrap_content"
         android:textAppearance="?android:attr/textAppearanceLarge"
         android:text="SOC: Wait"
-        android:id="@+id/socx475_0"
+        android:id="@+id/soc_0"
         android:layout_alignParentTop="true"
         android:layout_alignParentLeft="true"
         android:layout_alignParentStart="true"
@@ -174,7 +174,7 @@
                         android:layout_height="wrap_content"
                         android:textAppearance="?android:attr/textAppearanceMedium"
                         android:text="Battery Swaps: Wait"
-                        android:id="@+id/desconhecido3_0"
+                        android:id="@+id/quickdrops_0"
                         android:textColor="#FFFFFF"
                         android:layout_below="@+id/hvbatfail_0"
                         android:layout_alignParentLeft="true"
@@ -186,10 +186,10 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:text="BMS Version: Wait"
-                        android:id="@+id/desconhecido4_0"
+                        android:text="LBC: Wait"
+                        android:id="@+id/lbc_0"
                         android:textColor="#FFFFFF"
-                        android:layout_below="@+id/desconhecido3_0"
+                        android:layout_below="@+id/quickdrops_0"
                         android:layout_alignParentLeft="true"
                         android:layout_alignParentStart="true"
                         android:textSize="@dimen/fonte_normal"
@@ -200,9 +200,9 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/desconhecido6_0"
+                        android:id="@+id/capacitymeter_0"
                         android:textColor="#FFFFFF"
-                        android:layout_below="@+id/desconhecido4_0"
+                        android:layout_below="@+id/lbc_0"
                         android:layout_alignParentLeft="true"
                         android:layout_alignParentStart="true"
                         android:textSize="@dimen/fonte_pequena"
@@ -212,24 +212,13 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/desconhecido7_0"
+                        android:id="@+id/kcapl_0"
                         android:textColor="#FFFFFF"
-                        android:layout_below="@+id/desconhecido6_0"
+                        android:layout_below="@+id/capacitymeter_0"
                         android:layout_alignParentLeft="true"
                         android:layout_alignParentStart="true"
                         android:textSize="@dimen/fonte_pequena" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/desconhecido8_0"
-                        android:textColor="#FFFFFF"
-                        android:layout_below="@+id/desconhecido7_0"
-                        android:layout_alignParentLeft="true"
-                        android:layout_alignParentStart="true"
-                        android:textSize="@dimen/fonte_pequena"
-                        />
 
 
 
@@ -371,10 +360,9 @@
                                 android:id="@+id/dif_0"
                                 android:textColor="#FFFFFF"
                                 android:textSize="@dimen/fonte_pequena"
-                                android:layout_below="@+id/cellmax_0"
-                                android:layout_alignParentRight="true"
-                                android:layout_alignParentEnd="true"
-                                android:layout_marginRight="2dp" />
+                                android:layout_below="@+id/cellmin_0"
+                                android:layout_alignParentLeft="true"
+                                android:layout_alignParentStart="true" />
 
                             <TextView
                                 android:layout_width="wrap_content"
@@ -384,9 +372,10 @@
                                 android:id="@+id/jv_0"
                                 android:textColor="#FFFFFF"
                                 android:textSize="@dimen/fonte_pequena"
-                                android:layout_below="@+id/cellmin_0"
-                                android:layout_alignParentLeft="true"
-                                android:layout_alignParentStart="true" />
+                                android:layout_below="@+id/cellmax_0"
+                                android:layout_alignParentRight="true"
+                                android:layout_alignParentEnd="true"
+                                android:layout_marginRight="2dp" />
                         </RelativeLayout>
 
 
@@ -433,6 +422,7 @@
                                 android:layout_width="50dp"
                                 android:layout_height="50dp"
                                 android:id="@+id/imageView3"
+                                android:layout_marginRight="8dp"
                                 android:layout_alignParentBottom="true"
                                 android:layout_alignParentLeft="true"
                                 android:layout_alignParentStart="true"
@@ -579,7 +569,7 @@
                                 android:layout_height="wrap_content"
                                 android:textAppearance="?android:attr/textAppearanceLarge"
                                 android:text="SOC"
-                                android:id="@+id/socx475_0"
+                                android:id="@+id/soc_0"
                                 android:textColor="#FFFFFF"
                                 android:textSize="@dimen/fonte_grande"
 
@@ -588,18 +578,26 @@
                                 android:layout_centerHorizontal="true" />
 
                             <TextView
+                                android:id="@+id/dashsoc_0"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Real SOC"
-                                android:id="@+id/realsoc_0"
-                                android:textColor="#FFFFFF"
-                                android:textSize="@dimen/fonte_pequena"
-                                android:nestedScrollingEnabled="false"
+                                android:layout_alignParentTop="true"
+                                android:layout_centerHorizontal="true"
                                 android:singleLine="true"
+                                android:text="Dashboard SoC: -"
+                                android:textColor="#FFFFFF"
+                                android:textSize="@dimen/fonte_normal" />
+
+                            <TextView
+                                android:id="@+id/soclabel_0"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_above="@id/soc_0"
                                 android:layout_alignParentLeft="true"
-                                android:layout_alignParentStart="true"
-                                android:layout_above="@+id/socx475_0"
-                                android:layout_marginLeft="2dp" />
+                                android:layout_marginLeft="2dp"
+                                android:text="SoC :"
+                                android:textColor="#FFFFFF"
+                                android:textSize="@dimen/fonte_normal" />
 
 
                             <TextView
@@ -613,7 +611,7 @@
                                 android:singleLine="true"
                                 android:layout_alignParentRight="true"
                                 android:layout_alignParentEnd="true"
-                                android:layout_above="@+id/socx475_0" />
+                                android:layout_above="@+id/soc_0" />
 
 
                             <ProgressBar
@@ -661,13 +659,27 @@
                                 android:layout_width="fill_parent"
                                 android:layout_height="fill_parent"
                                 android:id="@+id/buttonbatterycell"
-                                android:src="@drawable/fze_bat1"
+                                android:src="@drawable/battery"
                                 android:alpha="0.8"
                                 android:layout_alignParentBottom="true"
                                 android:layout_alignParentRight="true"
                                 android:layout_alignParentEnd="true"
-                                android:scaleType="fitEnd"
+                                android:scaleType="fitCenter"
+                                android:paddingBottom="28dp"
                                 android:background="#00fff7ce" />
+
+                            <!-- The battery opens the cell voltages. Not clickable, so that the button gets the tap. -->
+                            <TextView
+                                android:id="@+id/tapinfo_0"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_centerInParent="true"
+                                android:background="@drawable/badge_tap"
+                                android:elevation="4dp"
+                                android:outlineProvider="none"
+                                android:text="@string/tap_info"
+                                android:textColor="#ffffff"
+                                android:textSize="@dimen/fonte_pequena" />
 
 
 
@@ -731,17 +743,6 @@
 
 
 
-                            <ImageView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:id="@+id/ventax"
-                                android:layout_centerVertical="true"
-                                android:layout_centerHorizontal="true"
-                                android:src="@drawable/fan"
-                                android:scaleType="fitCenter"
-                                android:scaleX="1"
-                                android:visibility="invisible"
-                                android:layout_margin="@dimen/altura_bat12v" />
 
 
 

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer: the logs of the traffic with the ELM327 stay on the device -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="external" path="elm-logs/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="external" path="elm-logs/" />
+    </device-transfer>
+</data-extraction-rules>

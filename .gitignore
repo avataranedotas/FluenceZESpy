@@ -8,3 +8,6 @@
 gradle.xml
 *.apk
 *.iml
+
+# Build output
+build-baseline.ps1

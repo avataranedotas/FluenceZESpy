@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only shown in debug builds, during a replay -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="#ffe0b2"
+    android:orientation="vertical"
+    android:paddingTop="4dp"
+    android:visibility="gone">
+
+    <pt.alexmol.fluencezespy.MarkedSeekBar
+        android:id="@+id/replayPosition"
+        android:layout_width="match_parent"
+        android:layout_height="28dp"
+        android:contentDescription="@string/replay_position"
+        android:progressBackgroundTint="#8d6e3f"
+        android:progressTint="#2e7d6e"
+        android:splitTrack="false"
+        android:thumbTint="#2e7d6e" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingEnd="12dp">
+
+        <ImageButton
+            android:id="@+id/replayPlay"
+            android:layout_width="48dp"
+            android:layout_height="44dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/replay_pause"
+            android:src="@drawable/ic_pause" />
+
+        <TextView
+            android:id="@+id/replayTime"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/replay_loading"
+            android:textColor="#000000"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/replaySpeed"
+            android:layout_width="64dp"
+            android:layout_height="36dp"
+            android:background="@drawable/replay_speed"
+            android:foreground="?android:attr/selectableItemBackground"
+            android:gravity="center"
+            android:text="1×"
+            android:textColor="#000000"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

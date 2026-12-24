@@ -1,0 +1,158 @@
+name: Problem or wrong value
+description: The app crashes, does not connect, or shows a wrong or missing value
+title: "[Problem] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out the vehicle identification number (VIN), the licence plate and addresses of adapters. The page "General" shows the whole VIN, so cover it on screenshots.
+        Do not operate the app while driving to reproduce a problem.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of problem is it?
+      options:
+        - No connection to the adapter
+        - Connected to the adapter, but no data of the car
+        - Connection is lost
+        - Wrong or missing value
+        - Crash or freeze
+        - Display or operation
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a wrong value, name the page, the value shown and the right one, for example from the dashboard.
+      placeholder: |
+        Page "General" shows 12 °C outside, the dashboard 4 °C.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      placeholder: |
+        1. Connect the adapter
+        2. Open the page ...
+        3. ...
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen?
+      options:
+        - Always
+        - Sometimes
+        - Once so far
+    validations:
+      required: true
+  - type: input
+    id: time
+    attributes:
+      label: When did it happen?
+      description: Date and time as exact as possible, to find the place in the diagnostic files.
+      placeholder: 2026-01-31, about 10:00
+  - type: input
+    id: app-version
+    attributes:
+      label: Version of the app
+      description: In the last row of the settings. Add "debug" if you use the debug build.
+      placeholder: 0.1.0-alpha.1
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: Sony Xperia 1 II, Android 12
+    validations:
+      required: true
+  - type: dropdown
+    id: battery
+    attributes:
+      label: Battery of the car
+      options:
+        - 22 kWh
+        - 33 kWh (not supported yet)
+        - Not a Kangoo ZE
+        - I do not know
+    validations:
+      required: true
+  - type: input
+    id: car
+    attributes:
+      label: Model and year of the car
+      placeholder: Kangoo Maxi ZE, 2014
+  - type: dropdown
+    id: car-state
+    attributes:
+      label: State of the car
+      options:
+        - Key off
+        - Key on, parked
+        - Driving
+        - Charging
+        - Several or not relevant
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection to the adapter
+      options:
+        - Bluetooth
+        - WLAN
+    validations:
+      required: true
+  - type: input
+    id: adapter
+    attributes:
+      label: Adapter and its ELM327 version
+      description: '"Test connection" in the settings shows the version.'
+      placeholder: Vgate iCar Pro 2S, v2.3
+    validations:
+      required: true
+  - type: dropdown
+    id: icon
+    attributes:
+      label: Colour of the connection icon at the top
+      options:
+        - Red (no connection)
+        - Yellow (only the adapter answers)
+        - Green (the car answers)
+        - Changes
+        - I do not know
+    validations:
+      required: true
+  - type: checkboxes
+    id: settings
+    attributes:
+      label: What was turned on?
+      options:
+        - label: High speed mode (blue lightning icon), it only updates some of the values
+        - label: Run in background
+        - label: Switch to phone mode or Switch to tablet mode
+        - label: Another app was using the adapter
+  - type: textarea
+    id: files
+    attributes:
+      label: Diagnostic files and screenshots
+      description: |
+        The most helpful information for problems with the connection or with values:
+        1. Turn on "Diagnostic data" in the settings and reproduce the problem.
+        2. Choose "Save or share diagnostic files", "Latest day", and save the ZIP file.
+        3. Drag the ZIP file into this field.
+
+        The files contain data of your car, for example the odometer and the times of use. Only the digits of the VIN are masked. If you do not want to publish them, leave them out and say so here.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I have searched the existing issues.
+          required: true
+        - label: My text, files and screenshots contain no whole VIN, licence plate or adapter address.
+          required: true

@@ -1,0 +1,81 @@
+name: Extension or support for another car or adapter
+description: Suggest a new value or function, or help with testing, for example the 33 kWh battery
+title: "[Extension] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The app only reads. Functions that write to the car or clear fault codes are not planned.
+        Issues are public, so please leave out the vehicle identification number (VIN) and the licence plate.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is it about?
+      options:
+        - New value of the car
+        - Display or operation
+        - Support for another car or battery, for example 33 kWh
+        - Support for another adapter
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should the app do?
+      description: Also say what you need it for and on which page you would expect it.
+    validations:
+      required: true
+  - type: textarea
+    id: signal
+    attributes:
+      label: Known technical data
+      description: |
+        For a new value or another car, if you know it: ECU, request or CAN frame, position of the bits, scaling and unit, and an example answer with the value that the car showed.
+        Please name the source, and do not post content that may not be published.
+      placeholder: |
+        ECU: EVC (7E4 / 7EC)
+        Request: 22....
+        Bytes and scaling:
+        Example answer, and the right value at that time:
+        Source:
+  - type: input
+    id: car
+    attributes:
+      label: Your car
+      description: Model, year and battery
+      placeholder: Kangoo ZE 33, 2018, 33 kWh
+  - type: input
+    id: adapter
+    attributes:
+      label: Your adapter
+      description: Model, ELM327 version and connection (Bluetooth, Bluetooth LE, WLAN, USB)
+  - type: input
+    id: device
+    attributes:
+      label: Your device and Android version
+  - type: dropdown
+    id: testing
+    attributes:
+      label: Could you test it at your car?
+      description: Values can only be confirmed at a car, so this decides a lot, above all for the 33 kWh battery.
+      options:
+        - "Yes, and I can send diagnostic files"
+        - "Yes, but without diagnostic files"
+        - "No"
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Sketches, screenshots or links
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I have searched the existing issues and the list "Planned" in the README.
+          required: true
+        - label: My text, files and screenshots contain no whole VIN, licence plate or adapter address.
+          required: true

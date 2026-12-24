@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: README
+    url: https://github.com/TheSmartGerman/KangooZESpy#readme
+    about: Supported cars and adapters, installation and safety notes
+  - name: Signal table
+    url: https://github.com/TheSmartGerman/KangooZESpy/blob/master/docs/signals-kangoo.md
+    about: All values the app reads, with their sources and open points

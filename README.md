@@ -1,15 +1,90 @@
-# FluenceZESpy
-Fluence ZE Spy Application that uses a bluetooth OBD dongle compatible with ELM327 version 1.5.
+# Kangoo ZE Spy
 
-# Compiled APK here, there will be no more updates to the App. You are free to use the source code.
-https://github.com/avataranedotas/FluenceZESpy/raw/refs/heads/master/Fluence_ZE_Spy_1.0.8.apk
+Android app that shows data of a Renault Kangoo ZE via an ELM327 adapter with Bluetooth or WLAN: battery values, the voltages of all 96 cells, and values for charging and driving.
 
-# VERY IMPORTANT
-Before you download and use this software consider the following: you are interfering with your car and doing that with hardware and software beyond your control created by interested amateurs in this field. 
-Any car is a possibly lethal piece of machinery and you might hurt or kill yourself or others using it, or even paying attention to the displays instead of watching the road. 
+It is a fork of [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy) by avataranedotas, who wrote the original app for the Renault Fluence ZE. Many thanks for publishing the source code.
+
+- **Status:** tested on short drives with one car. Only some of the signals are confirmed at the car, so values can be wrong or missing. Do not operate the app while driving, and read [Very important](#very-important) first.
+- **Supported car:** Renault Kangoo ZE (X61) with the 22 kWh battery. It was tested with a car from before the facelift of 2013 (phase 1). Cars after the facelift (phase 2) are not checked yet. The 33 kWh battery is not supported yet. It can be added if there is interest and someone with such a car [helps with testing](docs/testing.md#33-kwh-battery).
+- **Read-only:** the app only listens to broadcast frames and sends read requests. It changes nothing in the car and clears no fault codes.
+- **Adapter:** ELM327 v1.4 or newer with Bluetooth classic or WLAN. Bluetooth LE and USB are not supported.
+- **Android:** 8.0 or newer, phone or tablet.
+
+<p>
+<img src="docs/images/driving.png" alt="Page Driving" width="30%">
+<img src="docs/images/general.png" alt="Page General" width="30%">
+<img src="docs/images/battery.png" alt="Page Battery" width="30%">
+</p>
+
+The pictures show simulated values. [Pages](docs/pages.md) explains them.
+
+## Download
+
+The APKs are on the [releases page](https://github.com/TheSmartGerman/KangooZESpy/releases). So far there are only alpha versions for testers. You can also [build the app](docs/development.md) yourself. There are two versions, **most people need the release version**:
+
+| | Release | Debug |
+|---|---|---|
+| File | `KangooZESpy-<version>.apk` | `KangooZESpy-<version>-debug.apk` |
+| Meant for | normal use | development and tests without a car |
+| Simulation and replay of recorded drives | no | yes |
+| "Diagnostic data" at first | off | on |
+| Settings and values in Android backups | yes | no |
+| Can be debugged with adb | no | yes |
+| Size | about 7 MB | about 8 MB |
+
+Only one of them can be installed at a time. Installing one over the other keeps the settings, the values and the diagnostic files.
+
+[docs/usage.md](docs/usage.md#install) explains the installation. `Fluence_ZE_Spy_1.0.8.apk` in this repository is the original app for the Fluence, not this one.
+
+## Documentation
+
+- [Usage](docs/usage.md): installation, adapters, pages, high speed mode, permissions
+- [Adapters](docs/adapters.md): set up Bluetooth or WLAN step by step, tested adapters
+- [Pages](docs/pages.md): every value, symbol and colour explained
+- [Settings](docs/settings.md): every setting explained
+- [Troubleshooting](docs/troubleshooting.md): what the icon and the messages mean, what to do without a connection
+- [Diagnostic data](docs/diagnostic-data.md): record the traffic with the adapter and share the files
+- [Help with testing](docs/testing.md): what to check at the car, how to report it, 33 kWh battery
+- [Development](docs/development.md): build, simulation and replay, pictures
+- [CLAUDE.md](CLAUDE.md): rules and structure of the code for contributors, also read by Claude Code
+- [Signals](docs/signals-kangoo.md): all requests and frames, their scaling, sources and open points
+
+## Planned
+
+Nothing of this has been started, and there is no date for it.
+
+- Journal of the last charges and refused starts, which the car stores itself
+- Status of the doors and the lights
+- Colour of the state of health icon by the ageing of the battery
+- The 33 kWh battery, if testers are found
+- Adapters with Bluetooth LE or USB, with the lowest priority
+
+## Credits
+
+- [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy) by avataranedotas: the original app, its code is the base of this one.
+- [CanZE](https://github.com/fesch/CanZE): its definitions for the ZOE were used to compare the broadcast frames.
+- [OVMS](https://github.com/openvehicles/Open-Vehicle-Monitoring-System-3) (Open Vehicle Monitoring System): its module for the ZOE and the Kangoo is the reference for planned signals, such as the status of the doors.
+
+Many thanks to the authors of these projects.
+
+## License
+
+The README of the original app, [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy), says:
+
+> You are free to use the source code.
+
+The same applies to the changes in this fork. There is no other license text. The [disclaimer](#formal-disclaimer) below applies as well.
+
+The libraries in the app are under the Apache License 2.0, see [third_party_licenses.txt](app/src/main/assets/third_party_licenses.txt). The file is also part of the APK.
+
+## VERY IMPORTANT
+
+Before you download and use this software consider the following: you are interfering with your car and doing that with hardware and software beyond your control created by interested amateurs in this field.
+Any car is a possibly lethal piece of machinery and you might hurt or kill yourself or others using it, or even paying attention to the displays instead of watching the road.
 Be extremely prudent!
 
 By even downloading this software, or the source code provided on github, you agree to have completely understand this.
 
-#Formal disclaimer
-FLUENCE ZE SPY (“THE SOFTWARE”) IS PROVIDED AS IS. USE THE SOFTWARE AT YOUR OWN RISK. THE AUTHORS MAKE NO WARRANTIES AS TO PERFORMANCE OR FITNESS FOR A PARTICULAR PURPOSE, OR ANY OTHER WARRANTIES WHETHER EXPRESSED OR IMPLIED. NO ORAL OR WRITTEN COMMUNICATION FROM OR INFORMATION PROVIDED BY THE AUTHORS SHALL CREATE A WARRANTY. UNDER NO CIRCUMSTANCES SHALL THE AUTHORS BE LIABLE FOR DIRECT, INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES RESULTING FROM THE USE, MISUSE, OR INABILITY TO USE THE SOFTWARE, EVEN IF THE AUTHOR HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. THESE EXCLUSIONS AND LIMITATIONS MAY NOT APPLY IN ALL JURISDICTIONS. YOU MAY HAVE ADDITIONAL RIGHTS AND SOME OF THESE LIMITATIONS MAY NOT APPLY TO YOU. THIS SOFTWARE IS ONLY INTENDED FOR SCIENTIFIC USAGE.
+## Formal disclaimer
+
+KANGOO ZE SPY (“THE SOFTWARE”) IS PROVIDED AS IS. USE THE SOFTWARE AT YOUR OWN RISK. THE AUTHORS MAKE NO WARRANTIES AS TO PERFORMANCE OR FITNESS FOR A PARTICULAR PURPOSE, OR ANY OTHER WARRANTIES WHETHER EXPRESSED OR IMPLIED. NO ORAL OR WRITTEN COMMUNICATION FROM OR INFORMATION PROVIDED BY THE AUTHORS SHALL CREATE A WARRANTY. UNDER NO CIRCUMSTANCES SHALL THE AUTHORS BE LIABLE FOR DIRECT, INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES RESULTING FROM THE USE, MISUSE, OR INABILITY TO USE THE SOFTWARE, EVEN IF THE AUTHOR HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. THESE EXCLUSIONS AND LIMITATIONS MAY NOT APPLY IN ALL JURISDICTIONS. YOU MAY HAVE ADDITIONAL RIGHTS AND SOME OF THESE LIMITATIONS MAY NOT APPLY TO YOU. THIS SOFTWARE IS ONLY INTENDED FOR SCIENTIFIC USAGE.

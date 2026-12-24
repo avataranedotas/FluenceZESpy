@@ -13,14 +13,10 @@ public class NightModeOnItemSelectedListener  implements AdapterView.OnItemSelec
     public void onItemSelected(AdapterView<?> parent, View view, int pos,long id) {
         //Toast.makeText(parent.getContext(), "OnItemSelectedListener : " + pos /*+"  "+ parent.getItemAtPosition(pos).toString()*/, Toast.LENGTH_SHORT).show();
 
-        if (pos==0) Settings.nightmodeautomatic = true;
-        else {
-            Settings.nightmodeautomatic = false;
-            MainActivity.redesenhar = true;
-            if (pos==1)  Settings.forcenightmode = false;
-            if (pos==2)  Settings.forcenightmode = true;
-
-        }
+        //automatic follows the system, see MainActivity.applyAutomaticNightMode()
+        Settings.nightmodeautomatic = pos == 0;
+        Settings.forcenightmode = pos == 2;
+        MainActivity.redesenhar = true;
 
     }
 

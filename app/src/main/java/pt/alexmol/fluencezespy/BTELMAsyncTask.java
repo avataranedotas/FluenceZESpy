@@ -3,52 +3,153 @@ package pt.alexmol.fluencezespy;
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
-import android.bluetooth.BluetoothSocket;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.os.AsyncTask;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.os.Process;
 import android.os.SystemClock;
+import android.util.Log;
 import android.widget.Toast;
 
-import com.squareup.otto.Subscribe;
+import androidx.core.content.ContextCompat;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.Calendar;
-import java.util.UUID;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Created by alexandre.moleiro on 24-10-2015.
+ *
+ * The connection to the ELM327. It is owned by ElmService and runs doInBackground() on its own
+ * thread. No longer an android.os.AsyncTask, but the callbacks keep the same names and order:
+ * onPreExecute(), onProgressUpdate() and finally either onPostExecute() or onCancelled(), all on
+ * the main thread.
  */
-class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
+class BTELMAsyncTask implements MyBus.Listener {
 
     private static Context mContext;
 
-    public BTELMAsyncTask (Context context){
+    //called on the main thread when the thread has ended and everything is released
+    private final Runnable onFinished;
+
+    private Handler mainHandler;
+    private Thread thread;
+    private volatile boolean cancelled = false;
+    //true while the thread may be blocked in ElmTransport.connect()
+    private volatile boolean connecting = false;
+
+    //context must be the application context, the task may outlive the service for a moment
+    public BTELMAsyncTask (Context context, Runnable onFinished){
         mContext = context;
+        this.onFinished = onFinished;
+    }
+
+    //main thread only, call only once
+    void start() {
+        mainHandler = new Handler(Looper.getMainLooper());
+        thread = new Thread("ELM327") {
+            @Override
+            public void run() {
+                //same priority as the threads of AsyncTask
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                doInBackground();
+                if (trafficLog != null) trafficLog.close();
+                mainHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isCancelled()) onCancelled();
+                        else onPostExecute();
+                        onFinished.run();
+                    }
+                });
+            }
+        };
+        onPreExecute();
+        thread.start();
+    }
+
+    //main thread only. The thread ends after the current step, then onCancelled() releases everything
+    void cancel() {
+        cancelled = true;
+        thread.interrupt();
+        //a Bluetooth connect() ignores the interrupt and can block for many seconds, closing it aborts it
+        if (connecting) {
+            try {
+                mmSocket2.close();
+            }
+            catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+    }
+
+    boolean isCancelled() {
+        return cancelled;
+    }
+
+    //called by the thread, the values are delivered on the main thread in the same order
+    void publishProgress(final int indice, final int dado) {
+        if (isCancelled()) return;
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                onProgressUpdate(indice, dado);
+            }
+        });
+    }
+
+    //Tells whether no activity of the app is in the foreground. Not a bus event, because the service
+    //starts asynchronously and an event sent before the task is registered would be lost.
+    static void setPausaMain(boolean pausa) {
+        PAUSAMAIN = pausa;
+    }
+
+    @Override
+    public void onBusEvent(Object event) {
+        if (event instanceof MainTaskResultEvent) recebereventosmain((MainTaskResultEvent) event);
+        else if (event instanceof Page1TaskResultEvent) recebereventospage1((Page1TaskResultEvent) event);
+        else if (event instanceof Page2TaskResultEvent) recebereventospage2((Page2TaskResultEvent) event);
     }
 
     private int watchdog = 0;
     private int detectapausa = 0;
 
-    private static BluetoothSocket mmSocket2 = null;
+    private static volatile ElmTransport mmSocket2 = null;
+
+    //simulated ELM327 instead of a Bluetooth device, only possible in debug builds
+    boolean simulation = false;
+    //the recorded drive that the simulation replays, null for synthetic data
+    private File replayFile = null;
+    //ELM327 over WLAN instead of Bluetooth
+    boolean wlan = false;
+
+    //one file for all connections of this task, null if there is none
+    private volatile ElmTrafficLog trafficLog = null;
 
     private ToastHandler mToastHandler = null;
 
-    private static final UUID MY_UUID2 = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
-
-    private static boolean BTREQ2 = false;
-    private static boolean BTON2 = false;
+    private static volatile boolean BTREQ2 = false;
+    private static volatile boolean BTON2 = false;
     private static boolean READYtoRW2 = false;
-    private static boolean BTSOCKET2 = false;
+    private static volatile boolean BTSOCKET2 = false;
     private static int ELMREADY2 = 0;
-    private boolean USERLIGOUBT = false;
-    private boolean USERRECUSOU = false;
+    private volatile boolean USERLIGOUBT = false;
+    private volatile boolean USERRECUSOU = false;
 
     private static InputStream tmpIn = null;
     private static OutputStream tmpOut = null;
@@ -60,27 +161,58 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
     private static String bluetoothDeviceAddress2 = null;
 
-    private static boolean PAUSAMAIN = false;
+    private static volatile boolean PAUSAMAIN = false;
 
     private static boolean backGroundMode = false;
     private static boolean debugMode = false;
-    private static boolean hsm = false;
+    private static volatile boolean hsm = false;
 
-    private static int tipobateria = 0;
+    //Settings of the ELM327 as last confirmed, null if unknown. Repeating them would take most of the time
+    //of a request.
+    private String receiveFilter = null;
+    private String requestHeader = null;
+    private String flowControlHeader = null;
 
-    private final int invalido = Integer.MAX_VALUE;
+    //Whether one receive filter for all ECUs may be used. Needs version 2.0, so that it accepts an X.
+    private boolean commonFilter = false;
+    private static final String COMMON_FILTER = "7XX";
+    //requests in a row without an answer, then the filter for a single ECU is tried
+    private int commonFilterFailures = 0;
+    private static final int MAX_COMMON_FILTER_FAILURES = 3;
+
+    //Lines of the last complete answer to each request. Told this number, the ELM327 does not wait for more
+    //of them (since version 1.3). Too small a number would cut off the answer, so it is never guessed.
+    private final Map<String, Integer> answerLines = new HashMap<String, Integer>();
+    private static final int MAX_ANSWER_LINES = 15;     //one hex digit
+    //How often a request only worked without the number, since the number last worked. Too many of them end
+    //its use. A car that does not answer at all does not count.
+    private int lineCountFailures = 0;
+    private static final int MAX_LINE_COUNT_FAILURES = 5;
+
+    //when the speed was last asked for, System.nanoTime()
+    private long speedReadAt = System.nanoTime();
+    private boolean currentIsDue = false;
+
+    //as told by the last frame 654
+    private boolean charging = false;
+
+    private final KangooSignals.Publisher publisher = new KangooSignals.Publisher() {
+        @Override
+        public void publish(int event, int value) {
+            publishProgress(event, value);
+        }
+    };
 
     private static PowerManager.WakeLock wakeLock;
 
     //recebe ordem para arrancar
-    @Override
-    protected void onPreExecute() {
+    void onPreExecute() {
         //regista-se no bus
         MyBus.getInstance().register(this);
 
 
         PowerManager powerManager = (PowerManager) mContext.getSystemService(Activity.POWER_SERVICE);
-        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "FluenceZESPYWakelockTag");
+        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KangooZESpy:connection");
 
         mToastHandler = new ToastHandler(mContext);
         watchdog = 0;
@@ -92,24 +224,26 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
         SharedPreferences settings = mContext.getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
         backGroundMode = settings.getBoolean("backgroundmodeon",false);
         debugMode = settings.getBoolean("debugmodeon", false);
-        tipobateria = settings.getInt("tipobateria",0);
+        simulation = ElmSimulation.isEnabled(mContext);
+        replayFile = ElmSimulation.replayFile(mContext);
+        wlan = !simulation && ElmConnection.isWlan(mContext);
 
 
         // Iniciar um listener para verificar se há mudanças no estado do bluetooth
         // Register for broadcasts on BluetoothAdapter state change
+        // Must be exported: the Bluetooth stack does not run under the system UID. Both actions are
+        // protected broadcasts, so other apps can not send them.
         IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
-        mContext.registerReceiver(mReceiver3, filter);
+        if (!simulation && !wlan) ContextCompat.registerReceiver(mContext, mReceiver3, filter, ContextCompat.RECEIVER_EXPORTED);
 
         //outro listener para ver se é perdida a ligação
         // register for bluetooth disconnection
         IntentFilter intentFilter = new IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-        mContext.registerReceiver(mReceiver4, intentFilter);
+        if (!simulation && !wlan) ContextCompat.registerReceiver(mContext, mReceiver4, intentFilter, ContextCompat.RECEIVER_EXPORTED);
 
         if (debugMode) tostax("Ligados listeners");
 
         if (debugMode) tostax("Pre-execute");
-
-        //if (tipobateria==1) tostalongax("Bateria zoe");
 
         //informa main que arrancou
         MyBus.getInstance().post(new BTELMTaskResultEvent(2,1));
@@ -118,18 +252,15 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
 
 
-    @Override
-    protected Void doInBackground(Void... ignore) {
+    Void doInBackground() {
 
         publishProgress(2,2);
 
         int passo = 1;
         String resposta;
-        //String resposta2 = "";
 
         hsm = false;
 
-        long longo;
         int passoanterior = 0;
         //boolean ultimavalida = false;
 
@@ -160,6 +291,12 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
 
             //se cair a ligação bluetooth por perda de sinal (ou outra) volta ao passo 11
+            //with WLAN only the transport notices the loss
+            if (passo >= 20 && wlan && BTSOCKET2 && !mmSocket2.isConnected()) {
+                BTSOCKET2 = false;
+                if (!PAUSAMAIN) tostax(mContext.getString(R.string.wlan_conn_lost));
+            }
+
             if (passo >= 20 && !BTSOCKET2) {
                 passo = 11;
                 ELMREADY2 = 0;
@@ -177,6 +314,24 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
             }
 
+
+            //the simulation needs no Bluetooth, no permission and no paired device
+            if (passo == 2 && simulation) {
+                publishProgress(0, 2);
+                tostalongax(replayFile == null ? "SIMULATION: synthetic data, no car"
+                        : "REPLAY: recorded data, not live");
+                BTON2 = true;
+                BTREQ2 = true;
+                passo = 11;
+            }
+
+            //neither does a WLAN adapter
+            if (passo == 2 && wlan) {
+                publishProgress(0, 2);
+                BTON2 = true;
+                BTREQ2 = true;
+                passo = 11;
+            }
 
             if (passo ==2) {
                 publishProgress(0, 2);
@@ -196,6 +351,10 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
             if (passo == 3) {
                 publishProgress(0, 3);
+
+                //without the permission every Bluetooth call below would throw a SecurityException
+                //MainActivity asks for it and starts a new task once it is granted
+                if (!PermissionHelper.hasBluetoothConnect(mContext)) return null;
 
                 //verificar se bluetooth está ligado
                 //se não estiver chamar a janela de sistema a pedir para ligar
@@ -270,15 +429,12 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
 
 
-                //cria um dispositivo remoto
-                BluetoothDevice dispositivoBTremoto = mBluetoothAdapter2.getRemoteDevice(bluetoothDeviceAddress2);
-                BluetoothSocket tmp2 = null;
+                ElmTransport tmp2 = null;
 
 
-                // Get a BluetoothSocket to connect with the given BluetoothDevice
+                // Get a transport to connect with the chosen device
                 try {
-                    // MY_UUID is the app's UUID string, also used by the server code
-                    tmp2 = dispositivoBTremoto.createRfcommSocketToServiceRecord(MY_UUID2);
+                    tmp2 = createTransport();
 
                 } catch (IOException e) {
                     tostax("Could not create RFComm Connection");
@@ -314,13 +470,17 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
                 try {
                     // This is a blocking call and will only return on a
                     // successful connection or an exception
+                    connecting = true;
+                    if (isCancelled()) throw new IOException("Canceled");
                     mmSocket2.connect();
+                    connecting = false;
                     BTSOCKET2 = true;
                     passo = 13;
                     if (debugMode) tostax("Socket Connected!");
 
                 }
                 catch (IOException e) {
+                    connecting = false;
                     if(!PAUSAMAIN) tostax("Trying to connect to remote device, wait...");
                     BTSOCKET2 = false;
 
@@ -420,6 +580,10 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
                 //espera pelo socket ligado e ready to rw
                 if (mmSocket2 != null) {
                     if (mmSocket2.isConnected() && READYtoRW2) {
+                        forgetElmSettings();
+                        answerLines.clear();
+                        lineCountFailures = 0;
+                        commonFilterFailures = 0;
                         //começa a inicialização
                         //enviar caracter 00 de forma a para eventual atma em curso
                         write0();
@@ -428,7 +592,7 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
                         //enviar pedido de reset
                         write("atws\r");
                         //tentar ler 5 linhas
-                        resposta = esperalinha(500) + esperalinha(100) + esperalinha(100) + esperalinha(100) + esperalinha(100);
+                        resposta = readVersion(500);
                         if (debugMode) tostax("Resposta ao atws:" + resposta);
                         //se a resposta for nula tenta mais uma vez com atz
                         if (resposta.trim().equals("")) {
@@ -443,7 +607,7 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
                             flushbytes(100);
                             write("atz\r");
                             SystemClock.sleep(1000L);
-                            resposta = esperalinha(2000) + esperalinha(100) + esperalinha(100) + esperalinha(100) + esperalinha(100);
+                            resposta = readVersion(2000);
                         }
                         //se resposta (continuar) nula avisa
                         if (resposta.trim().equals("")) {
@@ -451,11 +615,11 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
                             return null;
                         }
-                        //se a resposta contiver v1.5 ou v1.4 continuar e incrementar contagem
-                        if ((resposta.toLowerCase().contains("v1.5".toLowerCase())) || (resposta.toLowerCase().contains("v1.4".toLowerCase())))
-                            contagem++;
+                        //newer versions, for example 2.3, know all commands of 1.4
+                        commonFilter = isVersion(resposta, 2, 0);
+                        if (isVersion(resposta, 1, 4)) contagem++;
                         else {
-                            tostax("ELM not version 1.5 or 1.4!");
+                            tostax("ELM327 version 1.4 or newer needed!");
 
                         }
 
@@ -540,6 +704,7 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
                         }
 
                         if (contagem == 9) {
+                            flowControlHeader = "79B";
                             passo = 21;
                             tostax("Connected to ELM327");
                             ELMREADY2 = 1;
@@ -561,2067 +726,20 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
 
 
+            //step 21: broadcast frames
             if (passo == 21) {
                 publishProgress(0,21);
-
-                //passo de ler free frames
-                //espera pelo socket ligado e ready to rw
-
-                if (mmSocket2 != null) {
-                    if (mmSocket2.isConnected() && READYtoRW2) {
-
-                        //ler todos os ciclos
-
-                        //obter frame 42e, que vai dizer se o canbus está activo e extrair o SoCx475
-                        resposta = getfreeframe("42e",200,100,16);
-
-                        if (resposta!=null) {  //resposta correcta
-                            if (ELMREADY2 != 2) {
-                                ELMREADY2 = 2;
-                                publishProgress(1,2); //para actualizar o icone verde
-                            }
-
-                            //SOC
-                            longo = processalinha(resposta,0,12,false);  //processa a resposta
-                            if (longo !=Long.MAX_VALUE) { //resposta bem processada
-                                //converter para flutuante
-                                double socx475 = longo / 47.5;
-                                //validação
-                                if (socx475 < 0.0 || socx475 > 150.0) {   //valor inválido
-                                    publishProgress(100, 0);  //necessário publicar inválidos???
-                                }
-                                else {              //valor válido
-                                    //publica valor soc multiplicado por 100
-                                    //SOCx475 é o índice 100
-                                    publishProgress(100, (int) (socx475 * 100));
-                                }
-
-                            }
-
-                            //cable plugged
-                            longo = processalinha(resposta,13,14,false);  //processa a resposta
-                            if (longo !=Long.MAX_VALUE) { //resposta bem processada
-                                publishProgress(105, (int) longo);
-                            }
-
-                            //EVSE current
-                            longo = processalinha(resposta,38,43,false);  //processa a resposta
-                            if (longo !=Long.MAX_VALUE) { //resposta bem processada
-                                publishProgress(106, (int) longo);
-                            }
-
-                            //Pack voltage x2
-                            longo = processalinha(resposta,25,34,false);  //processa a resposta
-                            if (longo !=Long.MAX_VALUE) { //resposta bem processada
-                                publishProgress(107, (int) longo);
-                            }
-
-
-                            //HV battery temp ?
-                            longo = processalinha(resposta,44,50,false);  //processa a resposta
-                            if (longo !=Long.MAX_VALUE) { //resposta bem processada
-                                publishProgress(108, (int) longo);
-                            }
-
-
-                            //Max charging power
-                            longo = processalinha(resposta,56,63,false);  //processa a resposta
-                            if (longo !=Long.MAX_VALUE) { //resposta bem processada
-                                publishProgress(109, (int) longo*3);
-                            }
-
-                            //HV Bat OK
-                            longo = processalinha(resposta,18,19,false);  //processa a resposta
-                            if (longo !=Long.MAX_VALUE) { //resposta bem processada
-                                publishProgress(187, (int) longo);
-                            }
-
-                            //desconhecido
-                            longo = processalinha(resposta,20,24,false);  //processa a resposta
-                            if (longo !=Long.MAX_VALUE) { //resposta bem processada
-                                publishProgress(188, (int) longo);
-                            }
-
-
-
-
-                        }
-                        else {  //resposta inválida
-                            if (ELMREADY2 != 1) {
-                                ELMREADY2 = 1;
-                                publishProgress(1,1); //para actualizar o icone amarelo
-                            }
-                        }
-
-                        //ler velocidade
-                        resposta = getfreeframe("29A", 200, 50, 16);
-                        if (resposta != null) {  //resposta correcta
-
-                            //  velocidade
-                            longo = processalinha(resposta, 32, 47, false);  //processa a resposta
-                            if (longo <= 20000 && longo >= 0) { //resposta bem processada
-                                publishProgress(178, (int) longo);
-                                //tostax("contactor:" + longo);
-                                //SystemClock.sleep(3000);
-                            }
-
-
-
-
-                        }
-                        //else tostax("erro 29A");
-
-
-
-
-
-
-
-
-                        if (ciclo1s) {
-
-
-
-
-
-                            /*
-                            resposta = getfreeframe("391", 200, 50, 12);
-                            if (resposta != null) {  //resposta correcta
-
-                                //  a/c key
-                                longo = processalinha(resposta, 32, 33, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE) { //resposta bem processada
-                                    publishProgress(169, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-
-
-                            }
-                            */
-
-
-                        }
-
-                        //próximo free frame
-
-
-                        if (ciclo5s ) {
-
-                            resposta = getfreeframe("427", 200, 100, 16);
-                            if (resposta != null) {  //resposta correcta
-
-                                //main contactor
-                                longo = processalinha(resposta, 0, 1, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE) { //resposta bem processada
-                                    publishProgress(127, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-                                //HV consumption loads
-                                longo = processalinha(resposta, 16, 25, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE) { //resposta bem processada
-                                    if (longo != 1023) publishProgress(128, (int) longo);
-
-                                }
-
-
-                                //Remaining kWh
-                                longo = processalinha(resposta, 48, 57, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE) { //resposta bem processada
-                                    if (longo != 0 && longo <= 300)
-                                        publishProgress(131, (int) longo);
-
-                                }
-
-
-                            }
-
-
-                        }
-
-                        if (ciclo5s && !hsm) {
-
-                            resposta = getfreeframe("6F8", 200, 100, 6);
-                            if (resposta != null) {  //resposta correcta
-
-
-                                //IG status
-                                longo = processalinha(resposta, 4, 4, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE) { //resposta bem processada
-                                    publishProgress(177, (int) longo);
-
-
-                                }
-
-
-                            }
-
-
-
-
-
-
-                        }
-
-
-
-                        if (ciclo10s && !hsm) {
-
-
-                            //Frame 212
-                            resposta = getfreeframe("212",200,100,10);
-                            if (resposta != null) {  //resposta correcta
-
-                                //radiator fan speed
-                                longo = processalinha(resposta, 16, 17, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE) { //resposta bem processada
-                                    publishProgress(186, (int) longo);
-                                    //tostax("radiator fan speed:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-                            }
-
-
-                                resposta = getfreeframe("654", 200, 500, 16);
-                            if (resposta != null) {  //resposta correcta
-
-                                //dashboard SOC
-                                longo = processalinha(resposta, 25, 31, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE && longo != 127) { //resposta bem processada
-                                    publishProgress(132, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-
-                                //autonomia
-                                longo = processalinha(resposta, 42, 51, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE && longo != 1023) { //resposta bem processada
-                                    publishProgress(133, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-                                //minutos até carga completa
-                                longo = processalinha(resposta, 32, 41, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE /*&& longo != 1023*/) { //resposta bem processada
-                                    publishProgress(134, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-
-                                //média kWh/100km
-                                longo = processalinha(resposta, 52, 61, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE && longo != 1023) { //resposta bem processada
-                                    publishProgress(135, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-                            }
-                            //else tostax("654 sem resposta");
-
-
-                            resposta = getfreeframe("5ee", 200, 100, 16);
-                            if (resposta != null) {  //resposta correcta
-
-                                //dashboard in night mode
-                                longo = processalinha(resposta, 24, 24, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE ) { //resposta bem processada
-                                    publishProgress(141, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000)
-                                }
-
-
-                                // 0=day 1=night
-                                longo = processalinha(resposta, 40, 40, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE ) { //resposta bem processada
-                                    publishProgress(142, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-                                /*
-                                //rightsolar ?
-                                longo = processalinha(resposta, 43, 47, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE ) { //resposta bem processada
-                                    publishProgress(143, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-                                //leftsolar ?
-                                longo = processalinha(resposta, 48, 52, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE ) { //resposta bem processada
-                                    publishProgress(144, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-                                //solar ?
-                                longo = processalinha(resposta, 60, 63, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE ) { //resposta bem processada
-                                    publishProgress(145, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-                                */
-
-
-                            }
-                            //else tostax("5EE sem resposta");
-
-
-                            resposta = getfreeframe("42a",200, 200, 10);
-                            if (resposta != null) {  //resposta correcta
-                                //tostax("recebeu 42A");
-
-                                /*
-                                //Evaporator set point
-                                longo = processalinha(resposta, 6, 15, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE && longo != 1023) { //resposta bem processada
-                                    publishProgress(148, (int) longo);
-                                    //tostax("evapset:"+longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-                                // Water setpoint
-                                longo = processalinha(resposta, 17, 23, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE && longo != 127) { //resposta bem processada
-                                    publishProgress(149, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-                                */
-
-
-                                //Evaporator temperature
-                                longo = processalinha(resposta, 30, 39, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE && longo != 1023) { //resposta bem processada
-                                    publishProgress(150, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-
-
-
-
-
-                            }
-                            //else tostax("42A sem resposta");
-
-
-
-                            resposta = getfreeframe("5da", 200, 100, 14);
-                            if (resposta != null) {  //resposta correcta
-                                //tostax("recebeu 42A");
-
-                                //water temperature
-                                longo = processalinha(resposta, 0, 7, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE && longo != 255) { //resposta bem processada
-                                    publishProgress(151, (int) longo);
-
-                                }
-
-
-                            }
-
-
-
-
-
-
-
-                            resposta = getfreeframe("5d7", 200, 100, 14);
-                            if (resposta != null) {  //resposta correcta
-
-
-                                //odometer_km x100
-                                longo = processalinha(resposta, 16, 43, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE) { //resposta bem processada
-                                    publishProgress(166, (int) longo);
-
-                                }
-
-
-                            }
-
-
-                            //ler carga conversor DCDC
-                            resposta = getfreeframe("1FD", 200, 100, 16);
-                            if (resposta != null) {  //resposta correcta
-
-                                //  carga conversor DCDC
-                                longo = processalinha(resposta, 0, 7, false);  //processa a resposta
-                                if (longo <= 255 && longo >= 0) { //resposta bem processada
-                                    publishProgress(185, (int) longo);
-                                    //tostax("contactor:" + longo);
-                                    //SystemClock.sleep(3000);
-                                }
-                            }
-
-
-                        }
-
-
-
-
-
-                        if (ciclo1m && !hsm) {
-
-                            /*
-                            resposta = getfreeframe("534", 200, 100, 10);
-                            if (resposta != null) {  //resposta correcta
-                                //tostax("recebeu 42A:"+resposta.length());
-
-                                //external temperature
-                                longo = processalinha(resposta,32, 39, false);  //processa a resposta
-                                if (longo != Long.MAX_VALUE && longo != 255) { //resposta bem processada
-                                    publishProgress(165, (int) longo);
-                                    //tostax("evapset:"+longo);
-                                    //tostax("contactor:" + longo)
-                                    //SystemClock.sleep(3000);
-                                }
-
-
-                            }
-                            //else tostax("falhou 534");
-                            */
-
-                        }
-
-                    }
-                }
-
-
+                if (isReady()) readBroadcastFrames(dueCycles(ciclo1s, ciclo5s, ciclo10s, ciclo1m));
                 passo = 22;
-
-
             }
 
 
-            if (passo == 22) {  //passo de ler iso-tp
+            //step 22: diagnostic requests, only if the CAN bus is active
+            if (passo == 22) {
                 publishProgress(0, 22);
-
-                if (mmSocket2 != null) {
-                    if (mmSocket2.isConnected() && READYtoRW2 && ELMREADY2 == 2) {
-
-
-                        //ler todos os ciclos
-
-
-                        //motor amps
-
-                        resposta = getisoframe("75A", "77E", "0322301D",200 ,1);
-
-                        if (resposta != null && (resposta.length() == 16)) {
-                            longo = processalinha(resposta.substring(8, 12), 0, 15, true);
-                            if (longo != Long.MAX_VALUE) publishProgress(167, (int) longo);
-
-                        }
-
-
-
-
-
-
-
-
-                        //tensão HV no inversor
-                        resposta = getisoframe("75A", "77E", "0322300E",200 ,1);
-
-
-                        if (resposta != null && (resposta.length() == 16)) {
-                            //tostax("Reposta:"+resposta);
-
-                            longo = processalinha(resposta.substring(8, 16), 0, 15, true);
-                            if (longo != Long.MAX_VALUE) {
-                                publishProgress(199, (int) longo);
-                                //tostax("Total:" + longo);
-                            }
-                        }
-
-
-                        //wiper stalk buttons
-
-                        /*
-                        resposta = getisoframe("745", "765", "02215F",200 ,1);
-
-                        //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                        //else tostax("Resposta null");
-                        //SystemClock.sleep(3000);
-
-
-                        if (resposta != null && (resposta.length() == 16)) {
-                            //tostax("Reposta:" + resposta);
-                            //tostax("sub:"+resposta.substring(12, 13));
-
-                            longo = processalinha(resposta.substring(10, 11), 1, 2, false);
-                            if (longo != Long.MAX_VALUE) {
-                                publishProgress(168, (int) longo);
-                                //tostax("wstalk:" + (longo));
-                            }
-                        }
-                        //SystemClock.sleep(4000);
-                        */
-
-
-                        //ler a cada segundo
-
-                        if (ciclo1s && !hsm) {
-
-
-
-                            /*
-
-                            //testes
-                            resposta = getisoframe("7E4", "7EC", "032233DC",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 23, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(194, (int) longo);
-                                    //tostax("Total:" + longo);
-                                }
-                            }
-
-                            //testes
-                            resposta = getisoframe("7E4", "7EC", "032233DD",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 23, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(196, (int) longo);
-                                    //tostax("Total:" + longo);
-                                }
-                            }
-
-                            */
-
-
-                            // se bateria original
-                            if (tipobateria==0) {
-
-                                resposta = getisoframe("79b", "7bb", "022101", 200, 8);
-
-                                //tostax("Tamanho:"+resposta.length());
-                                //SystemClock.sleep(3000);
-
-                                if (resposta != null && (resposta.length() == 128)) {
-
-                                    //battery max input power, obtem-se na 4ª linha
-                                    longo = processalinha(resposta.substring(48, 64), 40, 55, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(110, (int) longo);
-                                    }
-
-
-                                    //battery max output power, obtem-se na 4ª e 5ª linhas
-                                    longo = processalinha((resposta.substring(62, 64) + resposta.substring(66, 68)), 0, 15, false);
-
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(111, (int) longo);
-                                    }
-
-                                    //pack voltage, obtem-se na 5ª linha
-                                    longo = processalinha(resposta.substring(68, 72), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE && longo > 10000 && longo < 45000) {
-                                        publishProgress(112, (int) longo);
-                                    }
-
-                                    //battery current, obtem-se na 2ª linha
-                                    longo = processalinha(resposta.substring(16, 32), 24, 55, true) * -1L;
-                                    if (longo != Long.MAX_VALUE) {
-                                        //if (Math.abs(longo) < 500) longo = 0;
-                                        publishProgress(113, (int) longo);
-                                    }
-
-                                    //12V voltage
-                                    longo = processalinha(resposta.substring(72, 76), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(114, (int) longo);
-                                    }
-
-                                    //REAL SOC
-                                    longo = processalinha((resposta.substring(93, 96) + resposta.substring(98, 100)), 0, 19, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(115, (int) longo);
-                                    }
-
-
-                                    //Ah
-                                    longo = processalinha(resposta.substring(103, 108), 0, 19, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(116, (int) longo);
-                                    }
-
-                                    //current sensor offset?
-                                    longo = processalinha(resposta.substring(18, 22), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(121, (int) longo);
-                                    }
-
-                                    //desconhecido 2
-                                    longo = processalinha(resposta.substring(76, 80), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(122, (int) longo);
-                                    }
-
-                                    //resistencia interna
-                                    longo = processalinha(resposta.substring(82, 86), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(123, (int) longo);
-                                    }
-
-                                    //degradação IR
-                                    longo = processalinha(resposta.substring(86, 90), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(124, (int) longo);
-                                    }
-
-                                    //max charging power x10
-                                    longo = processalinha(resposta.substring(114, 118), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE && longo != 32768) {
-                                        publishProgress(125, (int) longo);
-                                    }
-
-                                /*
-                                //desconhecido 6
-                                longo = processalinha(resposta.substring(118, 120), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(126, (int) longo);
-                                }
-
-                                //desconhecido 7
-                                longo = processalinha(resposta.substring(120, 122), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(129, (int) longo);
-                                }
-
-                                //desconhecido 8
-                                longo = processalinha(resposta.substring(122, 124), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(130, (int) longo);
-                                }
-
-                                */
-
-
-                                    //battery current x1.6 ????
-                                    longo = processalinha(resposta.substring(8, 16), 0, 15, true) * -1L;
-                                    if (longo != Long.MAX_VALUE) {
-                                        //if (Math.abs(longo) < 500) longo = 0;
-                                        publishProgress(189, (int) longo);
-                                    }
-
-                                }
-
-
-                            }
-
-                            //bateria tipo 1
-                            if (tipobateria==1) {
-
-                                resposta = getisoframe("79b", "7bb", "022101", 200, 8);
-
-                                //tostax("Tamanho:"+resposta.length());
-                                //SystemClock.sleep(3000);
-
-                                if (resposta != null && (resposta.length() == 128)) {
-
-                                    //battery max input power, obtem-se na 4ª linha
-                                    longo = processalinha(resposta.substring(54, 58), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(110, (int) longo);
-                                    }
-
-
-                                    //battery max output power, obtem-se na 4ª e 5ª linhas
-                                    longo = processalinha(resposta.substring(58, 62) , 0, 15, false);
-
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(111, (int) longo);
-                                    }
-
-
-                                    //REAL SOC
-                                    longo = processalinha(resposta.substring(89, 94) , 0, 19, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(115, (int) longo);
-                                    }
-
-
-                                    //12V voltage
-                                    longo = processalinha(resposta.substring(68, 72), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(114, (int) (longo*10));
-                                    }
-
-                                    //battery current
-                                    longo = processalinha(resposta.substring(8, 12), 0, 15, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //if (Math.abs(longo) < 500) longo = 0;
-                                        publishProgress(113, (int) (longo)  );
-                                    }
-
-                                    //battery current da bateria antiga
-                                    //longo = processalinha(resposta.substring(16, 32), 24, 55, true) * -1L;
-                                    //if (longo != Long.MAX_VALUE) {
-                                    //    //if (Math.abs(longo) < 500) longo = 0;
-                                    //    publishProgress(113, (int) longo);
-                                    //}
-
-
-
-
-
-
-                                }
-
-                                resposta = getisoframe("7E4", "7EC", "03223204",200 ,1);
-
-
-                                if (resposta != null && (resposta.length() == 16)) {
-                                    //tostax("Reposta:"+resposta);
-
-                                    longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(221, (int) longo);
-                                        //tostax("Total:" + longo);
-                                    }
-                                }
-
-
-
-                            }
-
-
-                            //batcurrent nova bateria tipo 1, ir buscar ao EVC
-                            //corrente = (valor - 32768) /4.0
-                            //valores negativos estão a entrar na bateria
-                            //valores positivos são carga
-
-                            if (tipobateria==1) {
-
-
-                            }
-
-
-
-
-
-                            /*
-
-                            resposta = getisoframe("75A", "77E", "0322302A",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(171, (int) longo);
-                                    //tostax("INVtemp:" + (longo*100/64));
-                                }
-                            }
-                            */
-
-
-                            /*
-                            resposta = getisoframe("7E4", "7EC", "03223042",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(172, (int) longo);
-                                    //tostax("INVtemp:" + (longo*100/64));
-                                }
-                            }
-                            */
-
-
-                            /*
-                            resposta = getisoframe("75A", "77E", "0322301E",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(173, (int) longo);
-                                    //tostax("INVtemp:" + (longo*100/64));
-                                }
-                            }
-                            */
-
-
-
-                            /*
-                            resposta = getisoframe("75A", "77E", "0322301F",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(174, (int) longo);
-                                    //tostax("INVtemp:" + (longo*100/64));
-                                }
-                            }
-                            */
-
-
-
-
-
-
-                        }
-
-                        //ler a cada minuto
-                        if (ciclo1m && !hsm) {
-
-
-
-                            //bateria original
-                            if (tipobateria==0) {
-
-                                //este id só precisa de ser lido de minuto a minuto
-                                resposta = getisoframe("79b", "7bb", "022104", 200, 3);
-
-
-                                if (resposta != null && (resposta.length() == 48)) {
-
-                                    //temperatura1, obtem-se na primeira linha
-
-                                    longo = processalinha(resposta.substring(0, 16), 48, 55, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //validação
-                                        if (longo >= -50 && longo <= 127) {
-                                            //publica valor
-                                            //tempbat1 é o indice 101
-                                            //ultimavalida = true;
-                                            publishProgress(101, (int) longo);
-                                        }
-
-                                    }
-
-                                    //temperatura2, obtem-se na segunda linha
-                                    longo = processalinha(resposta.substring(16, 32), 16, 23, true);
-                                    //longo = processalinha("FA", 0, 7, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //validação
-                                        if (longo >= -50 && longo <= 127) {
-                                            //publica valor
-                                            //tempbat2 é o indice 102
-                                            publishProgress(102, (int) longo);
-                                        }
-
-                                    }
-
-                                    //temperatura3, obtem-se na segunda linha
-                                    longo = processalinha(resposta.substring(16, 32), 40, 47, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //validação
-                                        if (longo >= -50 && longo <= 127) {
-                                            //publica valor
-                                            //tempbat3 é o indice 103
-                                            publishProgress(103, (int) longo);
-                                        }
-
-                                    }
-
-
-                                    //temperatura4, obtem-se na 3ª linha
-                                    longo = processalinha(resposta.substring(32, 48), 8, 15, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //validação
-                                        if (longo >= -50 && longo <= 127) {
-                                            //publica valor
-                                            //tempbat4 é o indice 104
-                                            publishProgress(104, (int) longo);
-                                        }
-
-                                    }
-
-                                    //temperatura média, obtem-se na 3ª linha
-                                    longo = processalinha(resposta.substring(32, 48), 16, 23, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //validação
-                                        if (longo >= -50 && longo <= 127) {
-                                            //publica valor
-                                            //tempbatm é o indice 117
-                                            publishProgress(117, (int) longo);
-                                        }
-
-                                    }
-
-
-                                }
-
-                            }
-
-
-                            //bateria zoe
-                            if (tipobateria==1) {
-
-                                //este id só precisa de ser lido de minuto a minuto
-                                resposta = getisoframe("79b", "7bb", "022104", 200, 12);
-
-
-                                if (resposta != null && (resposta.length() == 192)) {
-
-                                    //temperatura minima
-
-                                    longo = processalinha(resposta.substring(172, 174), 0, 7, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //validação
-                                        if (longo >= -50 && longo <= 127) {
-                                            //publica valor
-                                            //tempbat1 é o indice 101
-                                            //ultimavalida = true;
-                                            publishProgress(218, (int) (longo-40));
-                                        }
-
-                                    }
-
-                                    //temperatura média
-                                    longo = processalinha(resposta.substring(174, 176), 0, 7, true);
-                                    //longo = processalinha("FA", 0, 7, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //validação
-                                        if (longo >= -50 && longo <= 127) {
-                                            //publica valor
-                                            //tempbat2 é o indice 102
-                                            publishProgress(219, (int) (longo-40));
-                                        }
-
-                                    }
-
-                                    //temperatura maxima
-                                    longo = processalinha(resposta.substring(178, 180), 0, 7, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //validação
-                                        if (longo >= -50 && longo <= 127) {
-                                            //publica valor
-                                            //tempbat3 é o indice 103
-                                            publishProgress(220, (int) (longo-40));
-                                        }
-
-                                    }
-
-                                }
-
-                            }
-
-
-
-                            if (tipobateria==0) {
-
-                                resposta = getisoframe("79b", "7bb", "022161", 200, 4);
-
-                                //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                                //else tostax("Resposta null");
-                                //SystemClock.sleep(3000);
-
-                                if (resposta != null && (resposta.length() == 64)) {
-
-                                    //pack health obtem-se na 2ª linha
-                                    longo = processalinha(resposta.substring(16, 32), 40, 47, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(118, (int) longo);
-                                    }
-
-                                    //degradation
-                                    longo = processalinha(resposta.substring(12, 16), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(191, (int) longo);
-                                    }
-
-
-                                    //degradation of internal resistance
-                                    longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(192, (int) longo);
-                                    }
-
-
-                                    //bat mileage 2ª e 3ª linha
-                                    longo = processalinha(resposta.substring(28, 32) + resposta.substring(34, 38), 0, 31, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(119, (int) longo);
-                                    }
-
-                                    //bat total provided kwh  3ª linha
-                                    longo = processalinha(resposta.substring(38, 46), 0, 31, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(120, (int) longo);
-                                    }
-
-                                    //meter degradation
-                                    longo = processalinha(resposta.substring(46, 48) + resposta.substring(50, 52), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(216, (int) longo);
-                                    }
-
-                                    //kcapl
-                                    //longo = processalinha(resposta.substring(46, 48) + resposta.substring(50, 52), 0, 15, false);
-                                    longo = processalinha(resposta.substring(52, 56), 0, 15, false);
-
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(217, (int) longo);
-                                    }
-
-
-                                }
-
-                            }
-
-
-
-                            if (tipobateria==1) {
-
-                                resposta = getisoframe("79b", "7bb", "022161", 200, 3);
-
-                                //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                                //else tostax("Resposta null");
-                                //SystemClock.sleep(3000);
-
-                                if (resposta != null && (resposta.length() == 48)) {
-
-
-                                    //bat mileage
-                                    longo = processalinha(resposta.substring(28, 32) + resposta.substring(34, 38), 0, 31, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(119, (int) longo);
-                                    }
-
-                                    //bat total provided kwh
-                                    longo = processalinha(resposta.substring(38, 46), 0, 31, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(120, (int) longo);
-                                    }
-
-                                    //pack health
-                                    longo = processalinha(resposta.substring(24, 26), 0, 7, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(118, (int) longo);
-                                    }
-
-
-
-
-
-                                }
-
-                            }
-
-
-
-
-                            //Read LBC version
-
-                            resposta = getisoframe("79b", "7bb", "022180",200 ,4);
-
-                            if (resposta != null && (resposta.length() == 64)) {
-
-                                //4 digitos esquerda MPR
-                                longo = processalinha(resposta.substring(8, 16), 0, 31, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(207, (int) longo);
-                                }
-
-                                //digito final MPR
-                                longo = processalinha(resposta.substring(18, 20), 0, 7, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(208, (int) longo);
-                                }
-
-                                //vdiag
-                                longo = processalinha(resposta.substring(20, 22), 0, 7, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(209, (int) longo);
-                                }
-
-                                //supplier ascii
-                                longo = processalinha(resposta.substring(22, 28), 0, 23, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(210, (int) longo);
-                                }
-
-                                //2 digitos esquerda version
-                                longo = processalinha(resposta.substring(28, 32), 0, 15, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(211, (int) longo);
-                                }
-
-                                //3 digitos direita version
-                                longo = processalinha(resposta.substring(34, 40), 0, 23, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(212, (int) longo);
-                                }
-
-                                //program number
-                                longo = processalinha(resposta.substring(40, 44), 0, 15, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(213, (int) longo);
-                                }
-
-
-                                //software version
-                                longo = processalinha(resposta.substring(44, 48), 0, 15, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(214, (int) longo);
-                                }
-
-                                //calibration
-                                longo = processalinha(resposta.substring(50, 54), 0, 15, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(215, (int) longo);
-                                }
-
-
-
-                            }
-
-
-
-
-
-
-
-
-                            //tensoes das células parte 1
-                            resposta = getisoframe("79b", "7bb", "022141", 200, 19);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-                            if (resposta != null && (resposta.length() == 304)) {
-
-                                String resposta2 = "";
-
-                                //retirar os primeiros 2 caracteres de cada conjunto de 16
-                                for (int i=0; i<=18;i++) {
-                                    resposta2 = resposta2 + resposta.substring((i*16)+2,(i*16)+16);
-                                }
-                                //devem ficar 266
-                                //tostax("Tamanho266:"+resposta2.length());
-
-                                //retirar os primeiros 6
-                                resposta2 = resposta2.substring(6, 266);
-
-                                //em principio agora tem-se apenas as tensões das células sem a informação iso-tp
-
-
-                                for (int i=0;i<=61;i++) {
-
-                                    longo = processalinha(resposta2.substring((i*4)+0,(i*4)+ 4), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(501+i, (int) longo);
-                                    }
-
-                                }
-                            }
-
-
-                            //tensoes das células parte 2
-                            resposta = getisoframe("79b", "7bb", "022142", 200, 11);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-                            if (resposta != null && (resposta.length() == 176)) {
-
-                                String resposta2 = "";
-
-                                //retirar os primeiros 2 caracteres de cada conjunto de 16
-                                for (int i=0; i<=10;i++) {
-                                    resposta2 = resposta2 + resposta.substring((i*16)+2,(i*16)+16);
-                                }
-                                //devem ficar 154
-                                //tostax("Tamanho154:"+resposta2.length());
-
-
-                                //retirar os primeiros 6
-                                resposta2 = resposta2.substring(6,154);
-
-                                //em principio agora tem-se apenas as tensões das células sem a informação iso-tp
-                                for (int i=0;i<=33;i++) {
-
-                                    longo = processalinha(resposta2.substring((i*4)+0,(i*4)+ 4), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(563+i, (int) longo);
-                                    }
-
-                                }
-
-                            }
-
-
-                            //shunts das células
-                            resposta = getisoframe("79b", "7bb", "022107", 200, 4);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-                            if (resposta != null && (resposta.length() == 64)) {
-
-                                String resposta2 = "";
-
-                                //retirar os primeiros 2 caracteres de cada conjunto de 16
-                                for (int i=0; i<=3;i++) {
-                                    resposta2 = resposta2 + resposta.substring((i*16)+2,(i*16)+16);
-                                }
-                                //devem ficar 56
-                                //tostax("Tamanho56:"+resposta2.length());
-
-                                //retirar os primeiros 6
-                                resposta2 = resposta2.substring(6, 56);
-
-                                //tostax(resposta2);
-                                //em principio agora tem-se apenas os shunts sem a informação iso-tp
-
-                                //extrair informação dos bits 4 a 7 de cada byte
-
-                                for (int i=0;i<=23;i++) {
-
-                                    longo = processalinha(resposta2.substring((i*2),(i*2)+ 2), 4, 7, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        //bit 4
-                                        if ((longo & 8) == 8) publishProgress(601+(i*4), 1);
-                                        else publishProgress(601+(i*4), 0);
-                                        //bit 5
-                                        if ((longo & 4) == 4) publishProgress(602+(i*4), 1);
-                                        else publishProgress(602+(i*4), 0);
-                                        //bit 6
-                                        if ((longo & 2) == 2) publishProgress(603+(i*4), 1);
-                                        else publishProgress(603+(i*4), 0);
-                                        //bit 7
-                                        if ((longo & 1) == 1) publishProgress(604+(i*4), 1);
-                                        else publishProgress(604+(i*4), 0);
-                                    }
-
-                                }
-
-                            }
-
-
-
-
-                            resposta = getisoframe("744", "764", "022121",200 ,3);
-                            //por vezes ao pedir este frame cria um pequeno atraso de 1-2segundos
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-                            if (resposta != null && (resposta.length() == 48)) {
-
-                                //tostax("obtido correctamento 744/764 022121");
-                                //SystemClock.sleep(2000);
-
-
-                                //sunshine right
-                                longo = processalinha(resposta.substring(24, 26), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(146, (int) longo);
-                                }
-
-                                //sunshine left
-                                longo = processalinha(resposta.substring(26, 28), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(147, (int) longo);
-                                }
-
-
-
-                                //evaporator temp
-                                longo = processalinha(resposta.substring(8, 10), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(152, (int) longo);
-                                }
-
-
-
-                                //internal temp ???
-                                longo = processalinha(resposta.substring(10, 12), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(153, (int) longo);
-                                }
-
-                                //internal humidity
-                                longo = processalinha(resposta.substring(12, 14), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(154, (int) longo);
-                                }
-
-                                //clima unknown
-                                longo = processalinha(resposta.substring(34, 36), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(190, (int) longo);
-                                }
-
-
-                            }
-
-
-
-
-
-                            resposta = getisoframe("744", "764", "022122",200 ,3);
-
-
-                            if (resposta != null && (resposta.length() == 48)) {
-
-
-                                //dimmer x2.5 %
-                                longo = processalinha(resposta.substring(30, 32), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(194, (int) longo);
-                                }
-
-
-
-                                //temperatura motor +40
-                                longo = processalinha(resposta.substring(46, 48), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(196, (int) longo);
-                                }
-
-
-
-                            }
-
-
-
-
-
-
-                            //VIN
-                            resposta = getisoframe("7E4", "7EC", "022181",200 ,4);
-
-                            if (resposta != null && (resposta.length() == 64)) {
-
-                                //tostax("obtido correctamento 7e4/7ec 022181");
-                                //SystemClock.sleep(2000);
-
-
-                                //ultimos 4 digitos
-
-                                longo = processalinha(resposta.substring(38, 46), 0, 31, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(179, (int) longo);
-                                }
-
-
-                                //penultimos 4 digitos
-
-                                longo = processalinha(resposta.substring(28, 32)+resposta.substring(34, 38), 0, 31, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(180, (int) longo);
-                                }
-
-
-                                //antepenultimos 4 digitos
-
-                                longo = processalinha(resposta.substring(20, 28), 0, 31, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(181, (int) longo);
-                                }
-
-                                //digitos 2 a 5
-                                longo = processalinha(resposta.substring(10, 16)+resposta.substring(18, 20), 0, 31, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(182, (int) longo);
-                                }
-
-                                //digito 1
-                                longo = processalinha(resposta.substring(8, 10), 0, 7, false);
-
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(183, (int) longo);
-                                }
-
-
-                            }
-
-
-
-
-
-                            //temperatura exterior
-                            resposta = getisoframe("7E4", "7EC", "032233B1",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 10), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(165, (int) longo);
-                                    //tostax("INVtemp:" + (longo*100/64));
-                                }
-                            }
-
-
-
-
-                            //este id só precisa de ser lido de minuto a minuto
-                            resposta = getisoframe("79b", "7bb", "022166", 200, 2);
-
-
-                            if (resposta != null && (resposta.length() == 32)) {
-
-                                //quick charge
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                        publishProgress(126, (int) longo);
-                                    }
-
-                                //normal charge
-                                longo = processalinha(resposta.substring(12, 16), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(129, (int) longo);
-                                }
-
-                                //full charges
-                                longo = processalinha(resposta.substring(18, 22), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(130, (int) longo);
-                                }
-
-                                //partial charges
-                                longo = processalinha(resposta.substring(22, 26), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(139, (int) longo);
-                                }
-
-
-
-
-                            }
-
-
-                            //Nivel de Defeito de isolamento
-                            resposta = getisoframe("7E4", "7EC", "0322330C",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(193, (int) longo);
-                                    //tostax("Total:" + longo);
-                                }
-                            }
-
-                            //resistência de isolamento Ohm /100
-                            resposta = getisoframe("7E4", "7EC", "032233EE",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(138, (int) longo);
-                                    //tostax("Total:" + longo);
-                                }
-                            }
-
-
-
-                            //stator temperature
-                            resposta = getisoframe("75A", "77E", "0322302C",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 15, true);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(197, (int) longo);
-                                    //tostax("Total:" + longo);
-                                }
-                            }
-
-
-                            //dcdc converter temperature
-                            resposta = getisoframe("75A", "77E", "03223018",200 ,1);
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(160, (int) longo);
-                                    //tostax("DCDCtemp:" + (longo * 100 / 64));
-                                }
-                            }
-
-
-                            //inverter temperature
-                            resposta = getisoframe("75A", "77E", "0322302B",200 ,1);
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(161, (int) longo);
-                                    //tostax("INVtemp:" + (longo*100/64));
-                                }
-                            }
-
-                            /*
-                            //12v soc
-                            resposta = getisoframe("7E4", "7EC", "03223303", 200, 1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 23, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(204, (int) longo);
-
-                                }
-                            }
-                            */
-
-
-
-
-                        }
-
-
-
-                        //ler a cada 10s
-                        if (ciclo10s & !hsm) {
-
-
-                            //testes quick drop
-                            resposta = getisoframe("7E4", "7EC", "0322336C", 200, 1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(198, (int) longo);
-
-                                }
-                            }
-
-                            /*
-                            //testes zamode?
-                            resposta = getisoframe("7E4", "7EC", "032233B6", 200, 1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(201, (int) longo);
-
-                                }
-                            }
-                            */
-
-
-
-                            /*
-                            //testes peltier temps
-                            resposta = getisoframe("7E4", "7EC", "03223422", 200, 1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(202, (int) longo);
-
-                                }
-                            }
-                            */
-
-
-                            //total climate power
-                            resposta = getisoframe("7E4", "7EC", "03223347", 200, 1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(203, (int) longo);
-
-                                }
-                            }
-
-
-
-
-                            //a/c compressor power
-                            resposta = getisoframe("7E4", "7EC", "032233A7", 200, 1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(205, (int) longo);
-
-                                }
-                            }
-
-
-
-
-                            //charging
-                            resposta = getisoframe("7E4", "7EC", "03223101", 200, 1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(200, (int) longo);
-
-                                }
-                            }
-
-
-
-
-
-
-
-                            resposta = getisoframe("75A", "77E", "03223019",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(170, (int) longo);
-                                    //tostax("DCDCtemp:" + (longo * 100 / 64));
-                                }
-                            }
-
-
-
-
-
-
-
-                            resposta = getisoframe("75A", "77E", "03223013",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, true);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(184, (int) longo);
-                                    //tostax("DCDCtemp:" + (longo * 100 / 64));
-                                }
-                            }
-
-
-
-                            if (tipobateria==0) {
-
-                                resposta = getisoframe("79b", "7bb", "022103", 200, 6);
-
-                                //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                                //else tostax("Resposta null");
-                                //SystemClock.sleep(3000);
-
-                                if (resposta != null && (resposta.length() == 96)) {
-
-                                    //tostax("obtido correctamento 022103");
-                                    //SystemClock.sleep(2000);
-
-                                    //highest cell
-                                    longo = processalinha(resposta.substring(30, 32) + resposta.substring(34, 36), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(136, (int) longo);
-                                    }
-
-                                    //lowest cell
-                                    longo = processalinha(resposta.substring(36, 40), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(137, (int) longo);
-                                    }
-
-
-
-                                /*
-                                //desconhecido 10
-                                longo = processalinha(resposta.substring(12, 16), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(139, (int) longo);
-                                }
-                                */
-
-                                    //temperatura da bateria C x10
-                                    longo = processalinha(resposta.substring(18, 22), 0, 15, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(140, (int) longo);
-                                    }
-
-
-                                }
-
-
-                            }
-
-
-                            if (tipobateria==1) {
-
-                                resposta = getisoframe("79b", "7bb", "022103", 200, 3);
-
-                                if (resposta != null && (resposta.length() == 48)) {
-
-                                    //tostax("obtido correctamento 022103");
-                                    //SystemClock.sleep(2000);
-
-                                    //highest cell
-                                    longo = processalinha(resposta.substring(30, 32) + resposta.substring(34, 36), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(136, (int) longo);
-                                    }
-
-                                    //lowest cell
-                                    longo = processalinha(resposta.substring(36, 40), 0, 15, false);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(137, (int) longo);
-                                    }
-
-                                    /*
-                                    //temperatura da bateria C x10
-                                    longo = processalinha(resposta.substring(18, 22), 0, 15, true);
-                                    if (longo != Long.MAX_VALUE) {
-                                        publishProgress(140, (int) longo);
-                                    }
-                                    */
-
-
-                                }
-
-
-                            }
-
-
-
-                            resposta = getisoframe("79b", "7bb", "022105", 200, 11);
-
-                            if (resposta != null && (resposta.length() == 176)) {
-
-                                //tostax("obtido correctamento 022105");
-                                //SystemClock.sleep(2000);
-
-                                //weak cell
-                                longo = processalinha(resposta.substring(22, 26), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(175, (int) longo);
-                                }
-
-                                //bad cell
-                                longo = processalinha(resposta.substring(26, 30), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(176, (int) longo);
-                                }
-
-
-                                /*
-                                // testes
-                                longo = processalinha(resposta.substring(12, 16), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(126, (int) longo);
-                                }
-                                */
-
-
-                            }
-
-
-
-
-                            /*
-                            resposta = getisoframe("7E4", "7EC", "03223318",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //motor water pump
-                                longo = processalinha(resposta.substring(8, 10), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(155, (int) longo);
-                                    //tostax("MWT:"+longo);
-                                }
-                            }
-                            */
-
-
-                            /*
-                            resposta = getisoframe("7E4", "7EC", "03223319",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //charger water pump
-                                longo = processalinha(resposta.substring(8, 10), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(156, (int) longo);
-                                    //tostax("CWT:"+longo);
-                                }
-                            }
-                            */
-
-                            /*
-                            resposta = getisoframe("7E4", "7EC", "0322331a",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //heater water pump
-                                longo = processalinha(resposta.substring(8, 10), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(157, (int) longo);
-                                    //tostax("CWT:"+longo);
-                                }
-                            }
-                            */
-
-                            /*
-                            resposta = getisoframe("7E4", "7EC", "03223328",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //charger water temp?
-                                longo = processalinha(resposta.substring(8, 10), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(158, (int) longo);
-                                    //tostax("HPR:" + longo);
-                                }
-                            }
-                            */
-
-
-                            resposta = getisoframe("7E4", "7EC", "032233DC",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 23, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(159, (int) longo);
-                                    //tostax("Total:" + longo);
-                                }
-                            }
-
-
-
-
-
-                            resposta = getisoframe("7E4", "7EC", "032233DD",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 14), 0, 23, true);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(206, (int) longo);
-                                    //tostax("Total:" + longo);
-                                }
-                            }
-
-
-
-
-                            /*
-                            resposta = getisoframe("7E4", "7EC", "032233FE",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 10), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(162, (int) longo);
-                                    tostax("bcf:" + longo);
-                                }
-                            }
-                            */
-
-                            /*
-                            resposta = getisoframe("7E4", "7EC", "0322341E",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(163, (int) longo);
-                                    tostax("befs:" + longo);
-                                }
-                            }
-                            */
-
-                            /*
-                            resposta = getisoframe("7E4", "7EC", "0322341F",200 ,1);
-
-                            //if (resposta!=null) tostax("Tamanho:"+resposta.length());
-                            //else tostax("Resposta null");
-                            //SystemClock.sleep(3000);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-                                //tostax("sub:"+resposta.substring(8, 12));
-                                longo = processalinha(resposta.substring(8, 12), 0, 15, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(164, (int) longo);
-                                    tostax("bifs:" + longo);
-                                }
-                            }
-                            */
-
-
-
-                            //ventoinhas da bateria
-                            resposta = getisoframe("7E4", "7EC", "032233FE",200 ,1);
-
-
-                            if (resposta != null && (resposta.length() == 16)) {
-                                //tostax("Reposta:"+resposta);
-
-                                longo = processalinha(resposta.substring(8, 16), 0, 7, false);
-                                if (longo != Long.MAX_VALUE) {
-                                    publishProgress(195, (int) longo);
-                                    //tostax("Total:" + longo);
-                                }
-                            }
-
-
-
-                        }
-
-
-
-
-                    }
-                }
-
-                        passo =23;
+                if (isReady() && ELMREADY2 == 2) sendRequests(dueCycles(ciclo1s, ciclo5s, ciclo10s, ciclo1m));
+                passo = 23;
             }
-
 
 
             if (passo == 23) { //passo de actualizar ecrans na UI
@@ -2729,25 +847,192 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
     }
 
 
-    @Override
-    protected void onProgressUpdate(Integer... valores) {
+    //****************************************************************************************
+    // Polling, see KangooSignals
+    //****************************************************************************************
+
+    private static boolean isReady() {
+        return mmSocket2 != null && mmSocket2.isConnected() && READYtoRW2;
+    }
+
+    private static Set<KangooSignals.Cycle> dueCycles(boolean second, boolean fiveSeconds,
+                                                      boolean tenSeconds, boolean minute) {
+        Set<KangooSignals.Cycle> due = EnumSet.of(KangooSignals.Cycle.ALWAYS);
+        if (second) due.add(KangooSignals.Cycle.SECOND);
+        if (fiveSeconds) due.add(KangooSignals.Cycle.FIVE_SECONDS);
+        if (tenSeconds) due.add(KangooSignals.Cycle.TEN_SECONDS);
+        if (minute) due.add(KangooSignals.Cycle.MINUTE);
+        return due;
+    }
+
+    private void readBroadcastFrames(Set<KangooSignals.Cycle> due) {
+
+        //without 1F8 the bus is still active if there is 42E, e.g. while charging
+        boolean active = readFrame(KangooSignals.MOTOR);
+        boolean chargerRead = false;
+        if (!active) {
+            active = readFrame(KangooSignals.CHARGER);
+            chargerRead = true;
+        }
+
+        //the icon: 1 = yellow, only the ELM327 answers, 2 = green, the car as well
+        int state = active ? 2 : 1;
+        if (ELMREADY2 != state) {
+            ELMREADY2 = state;
+            publishProgress(1, state);
+        }
+        if (!active) return;
+
+        for (KangooSignals.Frame frame : KangooSignals.FRAMES) {
+            if (isCancelled()) return;
+            if (frame == KangooSignals.MOTOR || !due.contains(frame.cycle)) continue;
+            if (frame == KangooSignals.CHARGER && chargerRead) continue;
+            //the high speed mode leaves out all that is not needed for the power
+            if (hsm && frame != KangooSignals.ENERGY) continue;
+            refreshSpeed();
+            readFrame(frame);
+        }
+    }
+
+    //returns whether the frame was received
+    private boolean readFrame(KangooSignals.Frame frame) {
+        String line = getfreeframe(frame.id, 200, frame.periodMillis, frame.minBytes * 2);
+        //the line may also be a message of the ELM327
+        if (line == null || processalinha(line, 0, 0, false) == Long.MAX_VALUE) return false;
+        publishFrame(frame, line);
+        return true;
+    }
+
+    void publishFrame(KangooSignals.Frame frame, String line) {
+        //the time to full charge has no valid value while the car is not charging
+        if (frame == KangooSignals.DASHBOARD) charging = false;
+
+        for (KangooSignals.FrameSignal signal : frame.signals) {
+            long value = processalinha(line, signal.firstBit, signal.lastBit, false);
+            if (value == Long.MAX_VALUE || !signal.isValid(value)) continue;
+            if (signal.index == KangooSignals.Index.TIME_TO_FULL_CHARGE) {
+                charging = KangooSignals.isCharging((int) value);
+            }
+            publishProgress(signal.index + KangooSignals.EVENT_OFFSET, (int) value);
+        }
+    }
+
+    private void sendRequests(Set<KangooSignals.Cycle> due) {
+        for (KangooSignals.Request request : KangooSignals.REQUESTS) {
+            if (isCancelled() || !isReady()) return;
+            if (!due.contains(request.cycle)) continue;
+            //the high speed mode only reads the fast values, and the battery while charging
+            if (hsm && request.cycle != KangooSignals.Cycle.ALWAYS
+                    && !(charging && request == KangooSignals.BATTERY_MAIN)) continue;
+
+            if (request.cycle != KangooSignals.Cycle.ALWAYS) refreshSpeed();
+            send(request);
+        }
+
+        //without a log nobody would see the answers
+        if (trafficLog == null || hsm) return;
+        for (KangooSignals.Request request : KangooSignals.LOGGED_ONLY) {
+            if (isCancelled() || !isReady()) return;
+            if (!due.contains(request.cycle)) continue;
+            refreshSpeed();
+            send(request);
+        }
+    }
+
+    private void send(KangooSignals.Request request) {
+        if (request == KangooSignals.SPEED) speedReadAt = System.nanoTime();
+        String frames = getisoframe(request.ecu.requestId, request.ecu.responseId, request.data,
+                200, request.minFrames());
+        request.decode(frames, publisher);
+    }
+
+    //Between the slower requests, so that the speed and the needle do not have to wait for all of them. The
+    //kickdown is just as short-lived and comes from the same ECU as the speed. The current needs a change of
+    //the ECU and back, so it takes turns with the eco mode.
+    private void refreshSpeed() {
+        if (isCancelled() || !isReady()) return;
+        if (System.nanoTime() - speedReadAt < speedIntervalMillis() * 1000000L) return;
+        send(KangooSignals.SPEED);
+        send(KangooSignals.KICK_DOWN);
+        currentIsDue = !currentIsDue;
+        send(currentIsDue ? KangooSignals.ECO_MODE : KangooSignals.POWER_TRAIN_CURRENT);
+        //otherwise the screen shows old values until the end of a long cycle, first those of the last connection
+        if (ELMREADY2 == 2) publishProgress(3, 0);
+    }
+
+    //with a slow adapter less than one second would leave too little time for all other values
+    long speedIntervalMillis() {
+        return 1000L;
+    }
+
+    //whether an answer like "ELM327 v1.5" has at least this version
+    static boolean isVersion(String answer, int minMajor, int minMinor) {
+        Matcher version = Pattern.compile("v(\\d{1,3})\\.(\\d{1,3})", Pattern.CASE_INSENSITIVE).matcher(answer);
+        if (!version.find()) return false;
+        int major = Integer.parseInt(version.group(1));
+        return major > minMajor || major == minMajor && Integer.parseInt(version.group(2)) >= minMinor;
+    }
+
+
+    //one transport per connection attempt, not connected yet
+    ElmTransport createTransport() throws IOException {
+        //its traffic is already in a file
+        if (simulation && replayFile != null) return replayTransport(replayFile);
+        ElmTransport transport;
+        if (simulation) transport = new SimulatedElmTransport();
+        else if (wlan) {
+            ElmConnection connection = ElmConnection.load(mContext);
+            transport = new WlanElmTransport(WlanElmTransport.findWlan(mContext), connection.host, connection.port);
+        }
+        else transport = new BluetoothElmTransport(mBluetoothAdapter2.getRemoteDevice(bluetoothDeviceAddress2));
+        if (trafficLog == null && ElmTrafficLog.isEnabled(mContext)) startTrafficLog();
+        return trafficLog == null ? transport : new LoggingElmTransport(transport, trafficLog);
+    }
+
+    private ElmTransport replayTransport(File file) throws IOException {
+        try {
+            return new ReplayElmTransport(ElmSimulation.load(file));
+        }
+        catch (IOException e) {
+            tostax(mContext.getString(R.string.replay_unreadable));
+            throw e;
+        }
+    }
+
+    private void startTrafficLog() {
+        try {
+            //null if the storage is not available
+            File directory = mContext.getExternalFilesDir(ElmTrafficLog.DIRECTORY);
+            if (directory == null) return;
+            ElmTrafficLog log = ElmTrafficLog.create(directory, simulation ? "simulation-" : "elm-");
+            log.note(mContext.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME
+                    + ", Android " + Build.VERSION.RELEASE + ", " + Build.MODEL
+                    + (simulation ? ", SIMULATION" : wlan ? ", WLAN" : ", Bluetooth"));
+            trafficLog = log;
+        }
+        catch (IOException e) {
+            Log.w("ElmTrafficLog", "No log", e);
+        }
+    }
+
+
+    private void onProgressUpdate(int indice, int dado) {
 
         //coloca valores no bus
-        MyBus.getInstance().post(new BTELMTaskResultEvent(valores[0], valores[1]));
+        MyBus.getInstance().post(new BTELMTaskResultEvent(indice, dado));
 
     }
 
 
 
-    @Override
-    protected void onPostExecute(Void ignore) {
+    private void onPostExecute() {
 
         MyBus.getInstance().post(new BTELMTaskResultEvent(1, 0)); //actualiza icone para vermelho
 
         // desactivar os listeners
         try {
-            mContext.unregisterReceiver(mReceiver3);
-            mContext.unregisterReceiver(mReceiver4);
+            if (!simulation && !wlan) mContext.unregisterReceiver(mReceiver3);
+            if (!simulation && !wlan) mContext.unregisterReceiver(mReceiver4);
             if (debugMode) tostax("Desligados listeners");
         }
         catch (Exception e) {
@@ -2781,8 +1066,7 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
 
 
-    @Override
-    protected void onCancelled(Void ignore) {
+    private void onCancelled() {
 
 
         MyBus.getInstance().post(new BTELMTaskResultEvent(1, 0)); //actualiza icone para vermelho
@@ -2791,8 +1075,8 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
         // desactivar os listeners
         try {
-            mContext.unregisterReceiver(mReceiver3);
-            mContext.unregisterReceiver(mReceiver4);
+            if (!simulation && !wlan) mContext.unregisterReceiver(mReceiver3);
+            if (!simulation && !wlan) mContext.unregisterReceiver(mReceiver4);
             if (debugMode) tostax("Desligados listeners");
         }
         catch (Exception e) {
@@ -2823,18 +1107,19 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
     }
 
 
-    private void tostax(String mensagem) {
+    void tostax(String mensagem) {
 
+        if (trafficLog != null) trafficLog.note(mensagem);
         mToastHandler.showToast(mensagem, Toast.LENGTH_SHORT);
     }
 
-    private void tostalongax(String mensagem) {
+    void tostalongax(String mensagem) {
 
+        if (trafficLog != null) trafficLog.note(mensagem);
         mToastHandler.showToast(mensagem, Toast.LENGTH_LONG);
     }
 
-    @Subscribe
-    public void recebereventospage1 (Page1TaskResultEvent comando) {
+    private void recebereventospage1 (Page1TaskResultEvent comando) {
         if (comando.getResult()==1) {
             if (debugMode) tostax("Asynctaskelm recebeu comando 1 da page 1");
 
@@ -2844,8 +1129,7 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
 
 
-    @Subscribe
-    public void recebereventospage2 (Page2TaskResultEvent comando) {
+    private void recebereventospage2 (Page2TaskResultEvent comando) {
 
         /*
         if (comando.getResult()==3010) {
@@ -2872,24 +1156,7 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
 
 
-    @Subscribe
-    public void recebereventosmain (MainTaskResultEvent comando) {
-        if (comando.getResult()==1) {
-            if (debugMode) tostax("Asynctaskelm recebeu nao pausa do main");
-            PAUSAMAIN = false;
-
-
-
-        }
-
-        if (comando.getResult()==2) {
-            if (debugMode) tostax("Asynctaskelm recebeu pausa do main");
-            PAUSAMAIN = true;
-
-
-
-        }
-
+    private void recebereventosmain (MainTaskResultEvent comando) {
         if (comando.getResult()==3) {
             if (debugMode) tostax("Asynctaskelm recebeu bluetooth ligado do main");
             USERLIGOUBT = true;
@@ -2899,26 +1166,6 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
             if (debugMode) tostax("Asynctaskelm recebeu bluetooth recusado do main");
             USERRECUSOU = true;
         }
-
-
-        if (comando.getResult()==5) {
-            if (debugMode) tostax("Asynctaskelm recebeu ondestroy do main");
-
-
-            //desliga os listeners
-
-            try {
-                mContext.unregisterReceiver(mReceiver3);
-                mContext.unregisterReceiver(mReceiver4);
-                if (debugMode) tostax("Desligados listeners");
-            }
-            catch (Exception e) {
-                if (debugMode) tostax("exception ao unregisterreceivers na recepcao ondestroy do main");
-            }
-
-
-        }
-
 
 
         if (comando.getResult()==6) {
@@ -2939,51 +1186,6 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
 
     }
-
-    @Subscribe
-    public void recebercontextomain (MainTaskContextEvent contexto) {
-
-        if (contexto.getResult()!=null) {
-            if (debugMode) tostax("Asynctaskelm recebeu novo contexto do main");
-
-
-            //ao receber novo contexto significa que foi feito o oncreate novamente
-            //desliga os listeners no contexto antigo
-
-
-            try {
-                mContext.unregisterReceiver(mReceiver3);
-                mContext.unregisterReceiver(mReceiver4);
-                if (debugMode) tostax("Desligados listeners");
-            }
-            catch (Exception e) {
-            if (debugMode) tostax("exception ao unregisterreceivers no novo contexto main");
-            }
-
-
-            //actualiza o contexto
-            mContext = contexto.getResult();
-
-
-            //liga os listeneres no contexto novo
-            // Iniciar um listener para verificar se há mudanças no estado do bluetooth
-            // Register for broadcasts on BluetoothAdapter state change
-            IntentFilter filter = new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED);
-            mContext.registerReceiver(mReceiver3, filter);
-
-            //outro listener para ver se é perdida a ligação
-            // register for bluetooth disconnection
-            IntentFilter intentFilter = new IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-            mContext.registerReceiver(mReceiver4, intentFilter);
-
-            if (debugMode) tostax("Ligados listeners");
-
-        }
-
-    }
-
-
-
 
     //Listen for bluetooth adapter changes
     private final BroadcastReceiver mReceiver3 = new BroadcastReceiver() {
@@ -3030,7 +1232,11 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
-            //BluetoothDevice bluetoothDevice = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+
+            //another device, for example a second adapter or a headset
+            BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+            if (device != null && bluetoothDeviceAddress2 != null
+                    && !bluetoothDeviceAddress2.equals(device.getAddress())) return;
 
             if (BluetoothDevice.ACTION_ACL_DISCONNECTED.equals(action)) {
                 //Device has disconnected
@@ -3042,7 +1248,7 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
                 if (!PAUSAMAIN) tostalongax(mContext.getString(R.string.click_retry));
 
                 //finaliza a tarefa
-                cancel(true);
+                cancel();
 
 
 
@@ -3072,8 +1278,15 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
     //****************************************************************************************
 
 
-    // write a message to the output stream
-    private void write(String message) {
+    /**
+     * Sends a command to the ELM327. Everything that goes to the car passes here, so this is where the
+     * app is kept read-only: only AT commands and the UDS services 21 and 22 are let through.
+     *
+     * @throws IllegalArgumentException for anything else
+     */
+    void write(String message) {
+
+        if (!isAllowed(message)) throw new IllegalArgumentException("Not a read request");
 
         try {
             if (mmSocket2.isConnected() && READYtoRW2) {
@@ -3085,6 +1298,24 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
         } catch (IOException e) {
             //tosta("Error sending > " + e.getMessage());
         }
+    }
+
+    //A single command with its line end. A request has the ISO-TP length in front, 02 or 03, and may have
+    //the number of expected lines behind it. The ELM327 does not send that digit to the car.
+    static boolean isAllowed(String message) {
+        if (!message.endsWith("\r")) return false;
+        String command = message.substring(0, message.length() - 1);
+        if (command.matches("at[0-9A-Za-z]+")) return true;
+        if (command.length() % 2 != 0 && command.matches(".*[1-9A-F]")) {
+            command = command.substring(0, command.length() - 1);
+        }
+        if (command.length() < 2 || !UdsResponse.isReadRequest(command.substring(2))) return false;
+        return command.startsWith(isoLength(command.substring(2)));
+    }
+
+    //the ISO-TP length byte of a request, which always fits into a single frame
+    private static String isoLength(String request) {
+        return "0" + request.length() / 2;
     }
 
     // write a message to the output stream
@@ -3135,6 +1366,9 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
     //função esperatexto
     private boolean esperatexto (long timeout, String texto) {
 
+        //WLAN delays single answers by some 100 ms
+        if (wlan) timeout = Math.max(timeout, 1000L);
+
         boolean parar = false;
         String readBuffer = "";
         boolean encontrou = false;
@@ -3174,6 +1408,16 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
 
         return encontrou;
 
+    }
+
+    //the answer to a reset, empty if there is none
+    private String readVersion(long timeout) {
+        if (wlan) {
+            //the lines may come with a delay in between
+            String answer = readUntilPrompt(2000L, 4000L);
+            return answer == null ? "" : answer;
+        }
+        return esperalinha(timeout) + esperalinha(100) + esperalinha(100) + esperalinha(100) + esperalinha(100);
     }
 
     //função flush com retorno de numero de bytes limpos
@@ -3260,9 +1504,13 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
         boolean ultimavalida;
         String resposta;
 
+        drain();
+
         //escolher filtro
+        receiveFilter = null;
         write("atcra"+pid+"\r");
         ultimavalida = (esperatexto(timeout, "OK\r\r>")) ;
+        if (ultimavalida) receiveFilter = pid;
 
         //ligar monitor
         write("atma\r");
@@ -3270,183 +1518,210 @@ class BTELMAsyncTask extends AsyncTask<Void, Integer, Void> {
         resposta = esperalinha(period*2);
         //parar monitor
         write0();
-        ultimavalida = ultimavalida && (esperatexto(timeout, "STOPPED\r\r>")) ; //tosta("STOPPED OK");
-        //tosta("flushed after stop:" + flushbytes(500));
-
-        //se não válido até aqui retorna null
-        if (!ultimavalida) return null;
-
-        //retirar o fim de linha
-        resposta = resposta.replace("§", "");
-
-        //se o numero minimo de caracteres não for satisfeito retorna null
-        if ((resposta.length() < minimocaracteres)) return null;
-
-        //se tudo correu bem retorna
-        return resposta;
-
-    }
-
-
-
-
-
-    private String getfreeframeteste (String pid, int timeout, int period, int minimocaracteres) {
-
-        boolean ultimavalida;
-        String resposta;
-
-        //escolher filtro
-        write("atcra"+pid+"\r");
-        ultimavalida = (esperatexto(timeout, "OK\r\r>")) ;
-        //if (ultimavalida) tostax("recebeu OK");
-        //ligar monitor
-        write("atma\r");
-        //obter resposta, esperar de acordo com a periodicidade do ID
-        resposta = esperalinha(period*2);
-        //parar monitor
-        //if (resposta!=null) tostax("Recebeu linha");
-        write0();
-        ultimavalida = ultimavalida && (esperatexto(timeout, "STOPPED\r\r>")) ; //tosta("STOPPED OK");
-        //tosta("flushed after stop:" + flushbytes(500));
-        //if (ultimavalida) tostax("Recebeu stop");
-        //se não válido até aqui retorna null
-        if (!ultimavalida) return null;
-
-        //retirar o fim de linha
-        resposta = resposta.replace("§", "");
-        tostax("Resposta:"+resposta+" Comprimento:"+resposta.length());
-        //se o numero minimo de caracteres não for satisfeito retorna null
-        if ((resposta.length() < minimocaracteres)) return null;
-
-        //se tudo correu bem retorna
-        return resposta;
-
-    }
-
-
-
-
-
-    //função processa linha em hexa com máximo de 8 bytes, devolve MAX_VALUE em caso de erro
-
-    private long processalinha(String input, int startbit, int stopbit, boolean signed) {
-
-        long longo;
-        int nrbits;
-        int deslocar;
-        boolean substituir = false;
-        String temp = input;
-
-        if (temp.length()>16) {
-            if(debugMode) tostax("linha com mais de 16 caracteres");
-            SystemClock.sleep(3000);
-            return Long.MAX_VALUE;
+        if (wlan && !resposta.endsWith("§")) {
+            //the frame may still be on its way, it comes before "STOPPED"
+            String rest = readUntilStopped();
+            if (rest == null) return null;
+            resposta += rest;
         }
+        else ultimavalida = ultimavalida && (esperatexto(timeout, "STOPPED\r\r>")) ; //tosta("STOPPED OK");
+        //tosta("flushed after stop:" + flushbytes(500));
 
-        //se a linha tiver 16 caracteres retirar o bit mais à esquerda
-        if (temp.length()==16) {
-            String p = temp.substring(0,1); //obter 1o caracter
+        //se não válido até aqui retorna null
+        if (!ultimavalida) return null;
 
-            int p1 = Integer.parseInt(p,16); // converter pra inteiro
-            //tostax("primeiro:"+p+"="+p1);
-            //se igual ou superior a 8 subtrair 8 e substituir o primeiro caracter da linha
-            if (p1 >=8) {
-                substituir = true;
-                p1 = p1 -8;
-                p = Integer.toHexString(p1);
-                //tostax("substituir "+p1+"="+p);
-                temp = p + temp.substring(1,16);
+        //retirar o fim de linha
+        resposta = resposta.replace("§", "");
 
+        //se o numero minimo de caracteres não for satisfeito retorna null
+        if ((resposta.length() < minimocaracteres)) return null;
+
+        //se tudo correu bem retorna
+        return resposta;
+
+    }
+
+
+    //The rest of the first line after the end of the monitor mode. Empty if there was no complete frame,
+    //null if the ELM327 did not stop.
+    private String readUntilStopped() {
+        StringBuilder text = new StringBuilder();
+        long start = Calendar.getInstance().getTimeInMillis();
+        while (text.indexOf("STOPPED\r\r>") == -1) {
+            if (Calendar.getInstance().getTimeInMillis() - start >= 1000L) return null;
+            try {
+                if (available() > 0) {
+                    int data = read();
+                    if (data == -1) return null;
+                    text.append((char) data);
+                }
             }
-
-
+            catch (IOException e) {
+                if (debugMode) tostax("IOException reading from ELM");
+            }
         }
-
-        //tostax("String para conversao:"+temp);
-        //converter toda a linha num long
-        try {
-            longo = Long.parseLong(temp, 16);
-        }
-        catch (Exception e) {
-            if (debugMode) tostax("Excepcao processar longo linha:"+temp + "erro:"+e);
-            SystemClock.sleep(3000);
-            return Long.MAX_VALUE;
-        }
-
-        //repor o bit mais à esquerda
-        if (substituir) longo = longo | Long.MIN_VALUE;
-
-        //extrair os bits pedidos, contado a partir da esquerda
-
-        //numero de bits total, 4 bits por cada caracter hexa
-        nrbits = temp.length()*4;
-
-        //shiftar à direita
-        longo = longo >>> (nrbits-stopbit-1);
-
-        //fazer and com máscara
-        longo = longo & (  ( 1L <<  (stopbit-startbit+1)  )   -1    );
-
-        //se estivermos a ler um signed
-        if (signed) {
-            deslocar = 64 - (stopbit - startbit + 1);
-            longo = longo << deslocar;
-            longo = longo >> deslocar;
-        }
-
-        return longo;
-        }
-
-
-
-
-
-    //função para obter frames iso-tp, devolve uma String com as linhas pedidas sem separadores
-
-    private String getisoframe(String pid, String rpid, String comando, int timeout, int linhas) {
-
-        boolean ultimavalida;
-        String resposta = "";
-        int i;
-
-        //escolher filtro
-        write("atcra"+rpid+"\r");
-        ultimavalida = (esperatexto(timeout, "OK\r\r>")) ;
-
-        //escolher cabecalhos
-        write("atsh"+pid+"\r");
-        ultimavalida = ultimavalida && (esperatexto(timeout, "OK\r\r>")) ;
-
-        write("atfcsh"+pid+"\r");
-        ultimavalida = ultimavalida && (esperatexto(timeout, "OK\r\r>")) ;
-
-        //enviar comando
-        write(comando+"\r");
-
-
-        //obter  linhas
-        for (i=1;i<=linhas;i++) {
-            resposta = resposta + esperalinha(1000);
-        }
-
-        //esperar pelo >
-        ultimavalida = ultimavalida && (esperatexto(1500, ">")) ;
-
-        //flushar o restante
-        flushbytes(20);
-
-        //se chegar aqui e não for válido retorna
-        if (!ultimavalida) return null;
-
-        //retirar os \r da resposta
-        resposta = resposta.replace("§", "");
-
-        //se tudo correu bem retorna
-        return resposta;
-
+        String line = text.substring(0, text.indexOf("\r"));
+        return line.contains("STOPPED") ? "" : line;
     }
 
 
+    //Extracts a field of a line of at most 8 bytes in hex. The bits count from the left, stopbit is
+    //included. Returns Long.MAX_VALUE if the line is not valid.
+    long processalinha(String input, int startbit, int stopbit, boolean signed) {
+
+        if (!input.matches("[0-9A-Fa-f]{1,16}")) {
+            if (debugMode) tostax("Not a hex line:" + input);
+            return Long.MAX_VALUE;
+        }
+        long value = Long.parseUnsignedLong(input, 16);
+
+        int bits = stopbit - startbit + 1;
+        value = value >>> (input.length() * 4 - stopbit - 1);
+        value = value & ((1L << bits) - 1);
+
+        //extend the sign
+        if (signed) value = value << (64 - bits) >> (64 - bits);
+
+        return value;
+    }
+
+
+    //discards what is left of an earlier answer, without waiting
+    private void drain() {
+        try {
+            while (available() > 0 && read() != -1);
+        }
+        catch (IOException e) {
+            if (debugMode) tostax("IOException reading from ELM");
+        }
+    }
+
+
+    /**
+     * Sends a read request.
+     *
+     * @param pid       CAN id of the request
+     * @param rpid      CAN id of the response
+     * @param request   service and identifier
+     * @param timeout   for each AT command, in ms
+     * @param minFrames least number of lines of a valid answer
+     * @return the lines of the answer without separators, for UdsResponse.parse(). It may also be a
+     * message of the ELM327. Null if there was no complete answer.
+     * @throws IllegalArgumentException if the service is not 21 or 22, nothing is sent then
+     */
+    String getisoframe(String pid, String rpid, String request, int timeout, int minFrames) {
+
+        if (!UdsResponse.isReadRequest(request)) throw new IllegalArgumentException("Not a read request");
+
+        drain();
+
+        //receive filter, request header and header of the flow control, which only long answers need
+        if (commonFilter && !COMMON_FILTER.equals(receiveFilter)) {
+            if (setElm("atcra" + COMMON_FILTER, timeout)) receiveFilter = COMMON_FILTER;
+            else commonFilter = false;
+        }
+        if (!commonFilter && !rpid.equals(receiveFilter)) {
+            if (!setElm("atcra" + rpid, timeout)) return null;
+            receiveFilter = rpid;
+        }
+        if (!pid.equals(requestHeader)) {
+            if (!setElm("atsh" + pid, timeout)) return null;
+            requestHeader = pid;
+        }
+        if (minFrames > 1 && !pid.equals(flowControlHeader)) {
+            if (!setElm("atfcsh" + pid, timeout)) return null;
+            flowControlHeader = pid;
+        }
+
+        String command = isoLength(request) + request;
+        String key = pid + request;
+        Integer lines = lineCountFailures < MAX_LINE_COUNT_FAILURES ? answerLines.get(key) : null;
+        if (lines != null) command += String.format(Locale.US, "%X", lines);
+        String answer = ask(command, minFrames);
+
+        if (lines != null) {
+            if (isAnswer(answer, request)) lineCountFailures = 0;
+            else {
+                //is it the number or the car?
+                answerLines.remove(key);
+                answer = ask(command.substring(0, command.length() - 1), minFrames);
+                if (isAnswer(answer, request)) lineCountFailures++;
+            }
+        }
+        int received = UdsResponse.completeLines(answer, request);
+        if (received > 0 && received <= MAX_ANSWER_LINES) answerLines.put(key, received);
+
+        //the ELM327 may have been reset, for example by a drop of the voltage
+        if (answer == null || !answer.matches("[0-9A-Fa-f]+")) forgetElmSettings();
+
+        if (commonFilter) {
+            if (isAnswer(answer, request)) commonFilterFailures = 0;
+            else if (++commonFilterFailures >= MAX_COMMON_FILTER_FAILURES) {
+                //is it the filter or the car?
+                commonFilterFailures = 0;
+                commonFilter = false;
+                answer = getisoframe(pid, rpid, request, timeout, minFrames);
+                commonFilter = !isAnswer(answer, request);
+            }
+        }
+        return answer;
+    }
+
+    //a complete positive or a negative response
+    private static boolean isAnswer(String frames, String request) {
+        return UdsResponse.completeLines(frames, request) > 0
+                || frames != null && frames.matches("037F" + request.substring(0, 2) + "[0-9A-F]*");
+    }
+
+    private String ask(String command, int minFrames) {
+        write(command + "\r");
+        String answer = readUntilPrompt(1500L, 1500L + minFrames * 1000L);
+
+        //flush the rest
+        flushbytes(20);
+        return answer;
+    }
+
+    private boolean setElm(String command, int timeout) {
+        write(command + "\r");
+        if (esperatexto(timeout, "OK\r\r>")) return true;
+        //a late OK must not be taken for that of the next command
+        flushbytes(timeout);
+        forgetElmSettings();
+        return false;
+    }
+
+    private void forgetElmSettings() {
+        receiveFilter = null;
+        requestHeader = null;
+        flowControlHeader = null;
+    }
+
+    //Reads any number of lines up to the prompt and joins them. Returns null if there is nothing for
+    //idleTimeout or no prompt within the total time.
+    private String readUntilPrompt(long idleTimeout, long totalTimeout) {
+
+        StringBuilder lines = new StringBuilder();
+        long start = Calendar.getInstance().getTimeInMillis();
+        long last = start;
+
+        while (!isCancelled()) {
+            long now = Calendar.getInstance().getTimeInMillis();
+            try {
+                if (available() > 0) {
+                    int data = read();
+                    if (data == -1) return null;
+                    if (data == '>') return lines.toString();
+                    if (data != '\r' && data != '\n' && data != 0) lines.append((char) data);
+                    last = now;
+                }
+            }
+            catch (IOException e) {
+                if (debugMode) tostax("IOException reading from ELM");
+            }
+            if (now - last >= idleTimeout || now - start >= totalTimeout) return null;
+        }
+        return null;
+    }
 
 }

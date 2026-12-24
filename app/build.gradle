@@ -3,14 +3,18 @@ apply plugin: 'com.android.application'
 android {
     signingConfigs {
     }
-    compileSdkVersion 27
+    namespace 'pt.alexmol.fluencezespy'
+    compileSdkVersion 37
+    buildFeatures {
+        buildConfig true
+    }
 //    buildToolsVersion '26.0.2'
     defaultConfig {
-        applicationId 'pt.alexmol.fluencezespy'
-        minSdkVersion 16
-        targetSdkVersion 27
-        versionCode 62
-        versionName '1.0.8'
+        applicationId 'io.github.thesmartgerman.kangoozespy'
+        minSdkVersion 26
+        targetSdkVersion 37
+        versionCode 1
+        versionName '0.1.0-alpha.1'
 
         ndk {
             // Tells Gradle to build outputs for the following ABIs and package
@@ -20,29 +24,38 @@ android {
 
 
     }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
     buildTypes {
         release {
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         erros_teste {
         }
+    }
+    testOptions {
+        // The unit tests run the protocol code of BTELMAsyncTask on the JVM. The few Android calls
+        // in it (e.g. SystemClock.sleep) then do nothing.
+        unitTests.returnDefaultValues = true
     }
     productFlavors {
     }
 }
 
 repositories {
+    mavenCentral()
     maven { url "https://jitpack.io" }
 }
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     testImplementation 'junit:junit:4.12'
-    implementation 'com.android.support:appcompat-v7:27.1.1'
-    implementation 'com.android.support:design:27.1.1'
-    implementation 'com.squareup:otto:1.3.8'
-    implementation 'com.github.PhilJay:MPAndroidChart:v2.1.6'
+    implementation 'androidx.appcompat:appcompat:1.8.0'
+    implementation 'com.google.android.material:material:1.14.0'
+    implementation 'com.github.PhilJay:MPAndroidChart:v3.1.0'
 }
 
 

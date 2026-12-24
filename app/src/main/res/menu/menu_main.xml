@@ -20,7 +20,7 @@
         android:title="Enable High Speed Mode"
         android:visible="true"
         android:icon="@mipmap/ic_hsm_white"
-        app:showAsAction="ifRoom"
+        app:showAsAction="always"
         />
 
 

@@ -7,6 +7,8 @@
     <dimen name="fonte_pequena">19sp</dimen>
     <dimen name="fonte_muitopequena">14sp</dimen>
     <dimen name="altura_seta">40dp</dimen>
+    <dimen name="altura_bateria">58dp</dimen>
+    <dimen name="margem_bateria">9dp</dimen>
 
     <dimen name="altura_bat12v">50dp</dimen>
 

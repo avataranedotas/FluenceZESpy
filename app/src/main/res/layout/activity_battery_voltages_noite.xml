@@ -82,13 +82,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textAppearance="?android:attr/textAppearanceMedium"
-                android:text="All Cells OK"
-                android:id="@+id/relatorio_celulas"
+                android:text=""
+                android:id="@+id/cell_report"
                 android:textColor="#ffffff"
                 android:textSize="@dimen/fonte_pequena"
                 android:layout_centerVertical="true"
                 android:layout_centerHorizontal="true"
-                android:visibility="invisible" />
+                android:gravity="center" />
         </RelativeLayout>
 
 

@@ -1,23 +1,22 @@
 package pt.alexmol.fluencezespy;
 
+import android.Manifest;
 import android.app.Activity;
-//import android.support.v4.app.Fragment;
+//import androidx.fragment.app.Fragment;
 import android.app.AlertDialog;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.*;
-import android.support.v4.app.FragmentTransaction;
-import android.support.v4.app.NotificationCompat;
-import android.support.v4.app.TaskStackBuilder;
-import android.support.v4.view.ViewPager;
-import android.support.v7.app.ActionBar;
-import android.support.v7.app.AppCompatActivity;
+import androidx.fragment.app.FragmentTransaction;
+import androidx.core.app.ActivityCompat;
+import androidx.viewpager.widget.ViewPager;
+import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AppCompatActivity;
 import android.text.Html;
 import android.util.DisplayMetrics;
 import android.view.Menu;
@@ -25,28 +24,47 @@ import android.view.MenuItem;
 import android.view.WindowManager;
 import android.widget.Toast;
 
-import com.squareup.otto.Subscribe;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Objects;
+
+import pt.alexmol.fluencezespy.KangooSignals.Index;
 
 
-public class MainActivity extends AppCompatActivity implements ActionBar.TabListener {
+public class MainActivity extends AppCompatActivity implements ActionBar.TabListener, MyBus.Listener {
 
     private static MainActivity instance = null;
+
+    //Whether the layout of this activity has all three pages. The static settings may already be
+    //those of the next activity while this one still receives events.
+    private boolean allPagesShown;
     private final static int SETTINGS_ACTIVITY = 7;
     private final static int REQUEST_ENABLE_BT = 3;
+    private final static int REQUEST_PERMISSIONS = 4;
+    //each permission is asked for only once per app start, unless the user asks to connect
+    private static boolean bluetoothPermissionAsked = false;
+    private static boolean notificationPermissionAsked = false;
     static boolean debugModeMain = false;
     static boolean backgroundMain = false;
     static boolean keepscreenMain= false;
     static boolean reverseModeMain = false;
+
+    //the car on the page "General", the positions in R.array.car_array
+    static final int CAR_TRANSPORTER = 0;
+    static final int CAR_MAXI = 1;
+    static int carModel = CAR_MAXI;
+
     static boolean SimplePointerModeMain = false;
-    static boolean AltTripModeMain = false;
     public static int ELMREADY = 0;
     private boolean sair = false;
     public static int[] valoresmemorizados;
     public static short[] tensoesdascelulas;
     public static boolean[] shuntscelulas;
-    private static NotificationCompat.Builder mBuilder;
-    private static NotificationManager mNotificationManager;
-    private static BTELMAsyncTask tarefa;
+    //where the values come from, see ElmSimulation.source(). Only those of the car (null) are stored.
+    private static String valuesSource;
+    private static final int SAVE_INTERVAL = 60000;     //ms
+    private static long savedAt = 0;
+    private ReplayBar replayBar = null;
     public static int smallestwidthdp;
     public static float densidade;
     public static boolean TABLET = false;
@@ -64,18 +82,25 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
 
 
+    //position of the page in the phone mode, 0 = left
     public static int ecran;
+    //the page stays after a restart by recriar(), otherwise the app starts with the left one
+    private static boolean keepPage = false;
+
+    //order in MyPagerAdapter
+    static final int PAGE_BATTERY = 0;
+    static final int PAGE_GENERAL = 1;
+    static final int PAGE_DRIVING = 2;
 
     public static int tipounidades = 0;
-    public static int tipobateria = 0;  //0=original 1=zoe
 
     /**
-     * The android.support.v4.view.PagerAdapter that will provide fragments for
+     * The androidx.viewpager.widget.PagerAdapter that will provide fragments for
      * each of the sections. We use a
-     * android.support.v4.app.FragmentPagerAdapter derivative, which will keep
+     * androidx.fragment.app.FragmentPagerAdapter derivative, which will keep
      * every loaded fragment in memory. If this becomes too memory intensive, it
      * may be best to switch to a
-     * android.support.v4.app.FragmentStatePagerAdapter.
+     * androidx.fragment.app.FragmentStatePagerAdapter.
      */
     private MyPagerAdapter mSectionsPagerAdapter;
 
@@ -110,178 +135,39 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     }
 
     //**********************************************************************
-    // códigos de eventos recebidos
-    //  2, 1 btelmasync started
-    //  2, 2 btelmasync idling
-    //  2, 3 btelmasync running
-    //  2, 4 btelmasync canceled
-    //  2, 5 btelmasync complete
+    // Events of the poll task: number, value
+    //  2, 1 started
+    //  2, 2 idling
+    //  2, 3 running
+    //  2, 4 canceled
+    //  2, 5 complete
     //
-    //  1, 0 ELM vermelho
-    //  1, 1 ELM amarelo
-    //  1, 2 ELM verde
+    //  1, 0 ELM327 red: not connected
+    //  1, 1 ELM327 yellow: no car
+    //  1, 2 ELM327 green
     //
-    //  0, Passo
+    //  0, step of the poll task
     //
-    //  3, 0 Actualizar páginas
+    //  3, 0 update the pages
     //
-    //  4, 0 Pedido de ligação de bluetooth
+    //  4, 0 ask the user to turn on Bluetooth
     //
-    //  5, 0 DesLigou HSM
-    //  5, 1 ligou HSM
+    //  5, 0 high speed mode off
+    //  5, 1 high speed mode on
     //
-    //100, Socx475 x100 %                         ===HSM===
-    //101, tempbat1 C
-    //102, tempbat2 C
-    //103, tempbat3 C
-    //104, tempbat4 C
-    //105, cableplugged 0=disconnected 1=inserted and ready 2=inserted release pressed
-    //106, evse current pilot A
-    //107, Pack voltage x2 V   //usar este com a bateria 2017
-    //108, hv battery temp ?
-    //109, maxchargingpower x10 kW
-    //110, batterymaxinput x100 kW
-    //111, batterymaxoutput x100kW
-    //112, pack voltage x100 V
-    //113, battery current x1000 A signed
-    //114, 12V voltage x1000 V
-    //115, REAL SOC x10000 %
-    //116, Ah x10000 Ah
-    //117, tempbat minimum C
-    //118, Pack health x2 %
-    //119, bat mileage km
-    //120, bat total kwh
-    //121, current sensor offset
-    //122, IR Sensor short pulse amplitude
-    //123, internal resistance
-    //124, degradação IR
-    //125, max battery charging power kw x10 - mais preciso que o 109
-    //126, quick charge counter
-    //127, main contactor 0 OFF, 1 PRECharge, 2 ON
-    //128, hv consumption loads x10W
-    //129, normal charge counter
-    //130, full charges
-    //131, remaining kWh x10
-    //132, dashboard SOC %
-    //133, range km
-    //134, minutes until charge complete
-    //135, average kWh/100km x10
-    //136 highest cell voltage  mV
-    //137 lowest cell voltage mV
-    //138 isolation resistance Ohm /100
-    //139 partial charges
-    //140 temperatura da bateria C x10
-    //141 dashboard iluminated
-    //142 day/night 0=day 1=night
-    //143 right solar - SUSPENSO
-    //144 left solar - SUSPENSO
-    //145 solar - SUSPENSO
-    //146 sunshine right - SUSPENSO
-    //147 sunshine left - SUSPENSO
-    //148 evporator setpoint C +40 x10 - SUSPENSO
-    //149 Water setpoint C - SUSPENSO
-    //150 Evaporator temperature C +40 x10
-    //151 heating water temperature +40C
-    //152 evaporator temperature C +40 x2.5
-    //153 internal??? temp C +40 x2.5
-    //154 internal humidity x2 %
-    //155 motor water pump, 10=stopped 20=running - SUSPENSO
-    //156 charger water pump, 10=stopped 20=running  - SUSPENSO
-    //157 heater water pump, 10=stopped 20=speed 0? 41.. speed  - SUSPENSO
-    //158 heater pump requested speed 10=stopped 20=speed 0? 41.. speed - SUSPENSO
-    //159 partial energy spent by car kWh x1000
-    //160 DCDC converter temperature
-    //161 inverter temperature
-    //162 battery cooling fans - SUSPENSO
-    //163 battery fan external speed - SUSPENSO
-    //164 battery fan internal speed - SUSPENSO
-    //165 external temperature +40C
-    //166 odometer_km km x100
-    //167 motor current x32 A                           ===HSM===
-    //168 wiper stalk buttons 1=Down 2=Up 0=nothing - SUSPENSO
-    //169 a/c key pressed - SUSPENSO
-    //170 DCDC converter temperature % ???
-    //171 inverter temperature % ???
-    //172 peb current x4 - SUSPENSO
-    //173 PEB 1E - SUSPENSO
-    //174 PEB 1F - SUSPENSO
-    //175 bad cell threshold mV - SUSPENSO
-    //176 weak cell threshold mV - SUSPENSO
-    //177 GO 0=off 1=on
-    //178 Speed x100km/h                        ===HSM===
-    //179 VIN  4ultimos
-    //180 VIN  4penultimos
-    //181 VIN  4antepenultimos
-    //182 VIN  digitos 2 a 5
-    //183 VIN  1º digito
-    //184 DCDC current
-    //185 DCDC Load %
-    //186 radiator fan speed
-    //187 HVBAT Status 1=OK 2=Failure
-    //188 desconhecido, motor fan speed??
-    //189 battery current x1.44 ?????
-    //190 12V battery x10 clima
-    //191 degradation of Ah % x100
-    //192 degradation of internal resistance
-    //193 isolation fault level
-    //194 dimmer x2.5 %
-    //195 battery cooling fans active
-    //196 motor temperature +40C
-    //197 stator temperature
-    //198 quick drop counter
-    //199 HV voltage at the inverter
-    //200 charging  =1 slow =2 quick
-    //201 BCB mode status
-    //202 Peltier cell temps
-    //203 total climate power /25W
-    //204 SOC bateria 12V   ------------SUSPENSO ----------------
-    //205 a/c compressor power /25W
-    //206 resetable partial energy spent by car kWh x1000
-    //207 LBC MPR reference 4 MSB
-    //208 LBC MPR reference 1 LSB
-    //209 LBC Vdiag
-    //210 LBC Supplier
-    //211 LBC version 2 MSB
-    //212 LBC version 3 LSB
-    //213 LBC Program number
-    //214 LBC Software version
-    //215 LBC Calibration number
-    //216 Meter degradation ???
-    //217 kacpl ???
-    //218 tempbat min 2017
-    //219 tempbat avg 2017
-    //220 tempbat max 2017
-    //221 battery current type1 battery
+    //  100 to 299: raw value of the index (event - 100), see KangooSignals.Index
+    //  501 to 596: voltage of the cells 1 to 96, mV
+    //  601 to 696: shunt of the cells 1 to 96, 1 = active
 
 
+    @Override
+    public void onBusEvent(Object event) {
+        if (event instanceof BTELMTaskResultEvent) recebereventos((BTELMTaskResultEvent) event);
+        else if (event instanceof Page1TaskResultEvent) recebereventospage1((Page1TaskResultEvent) event);
+        else if (event instanceof Page2TaskResultEvent) recebereventospage2((Page2TaskResultEvent) event);
+    }
 
-
-
-
-    //295 Autonomia carro, trip1 ou trip2
-    //296 Ponto 0 do parcial 2 km
-    //297 Ponto 0 do parcial 2 kWh
-    //298 Ponto 0 do parcial 1 km
-    //299 Ponto 0 do parcial 1 kWh
-
-
-
-    //501, tensão célula 1
-    //502, tensão célula 2
-    //.........
-    //596, tensão célula 96
-
-    //601, shunt célula 1
-    //602, shunt célula 2
-    //..
-    //696, shunt célula 96
-
-
-
-
-
-    @Subscribe
-    public void recebereventos (BTELMTaskResultEvent event) {
+    private void recebereventos (BTELMTaskResultEvent event) {
         //Toast.makeText(this,"Resultado:"+ event.getResult()[0] +"/"+event.getResult()[1], Toast.LENGTH_SHORT).show();
 
         //evento de actualização de passo
@@ -290,23 +176,16 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
         }
 
-        //evento de início da btelmtask, liga notificação
-        if (event.getResult()[0]==2 && event.getResult()[1]==1 ) {
-            if(backgroundMain) mostranotificacao(1);
-        }
-
-        //evento de btelmtask cancelada, desliga notificação
+        //evento de btelmtask cancelada
         if (event.getResult()[0]==2 && event.getResult()[1]==4 ) {
-            if(backgroundMain) cancelatodasnotif();
             if (sair) {
                 finish();
                 return;
             }
         }
 
-        //evento de btelmtask completa, desliga notificação
+        //evento de btelmtask completa
         if (event.getResult()[0]==2 && event.getResult()[1]==5 ) {
-            if(backgroundMain) cancelatodasnotif();
             if (sair) {
                 finish();
                 return;
@@ -363,229 +242,68 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         }
 
 
-        /*
-        //no caso particular dos botões do a/c
-
-        if (event.getResult()[0]==169 ) {
-            //se botão premido
-            if (event.getResult()[1] != valoresmemorizados[69]) {
-                ecran++;
-                if (ecran >2) ecran=0;
-
-                ActionBar actionBar = getSupportActionBar();
-                actionBar.setSelectedNavigationItem(ecran);
-            }
-
-        }
-        */
+        storeValue(event);
+    }
 
 
+    //also called by BatteryVoltages, as the system may destroy this activity while that one is open
+    static void storeValue(BTELMTaskResultEvent event) {
 
+        int number = event.getResult()[0];
+        int value = event.getResult()[1];
 
-        //evento de recepção de valores para memorizar
-        //100 corresponde ao indice 0
-        if (event.getResult()[0]>=100 && event.getResult()[0]<300 ) {
-            valoresmemorizados[  ( event.getResult()[0] -100)  ]=event.getResult()[1];
-
+        if (number >= KangooSignals.EVENT_OFFSET && number < KangooSignals.EVENT_OFFSET + valoresmemorizados.length) {
+            valoresmemorizados[number - KangooSignals.EVENT_OFFSET] = value;
+            DriveStatistics.update(valoresmemorizados, number - KangooSignals.EVENT_OFFSET,
+                    ElmSimulation.timeMillis(instance));
         }
 
-        //no caso particular da corrente da bateria (113) se o contactor principal estiver aberto (diferente de 2) forçar valor 0 na corrente
+        int cell = number - KangooSignals.EVENT_CELL_VOLTAGE;
+        if (cell >= 0 && cell < KangooSignals.CELLS) tensoesdascelulas[cell] = (short) value;
 
-        if (event.getResult()[0]==113) {
-            if (valoresmemorizados[27]!=2) valoresmemorizados[13] = 0;
-        }
+        cell = number - KangooSignals.EVENT_CELL_SHUNT;
+        if (cell >= 0 && cell < KangooSignals.CELLS) shuntscelulas[cell] = value == 1;
 
-        //no caso particular do bit de dia/noite em modo automático
-
-        if (event.getResult()[0]==142 && autonightmode) {
-            //se é de dia e recebe noite
-            if (!noite && event.getResult()[1]==1) recriar();
-
-            //se é de noite e recebe dia
-            if (noite && event.getResult()[1]==0) recriar();
-
-        }
-
-        /*
-        //no caso particular dos botões do limpa-vidros
-
-        if (event.getResult()[0]==168 ) {
-            //se botão para baixo
-            if (event.getResult()[1]==1 && ecran >0) {
-                ecran--;
-                ActionBar actionBar = getSupportActionBar();
-                actionBar.setSelectedNavigationItem(ecran);
-            }
-
-            //se botão para cima
-            if (event.getResult()[1]==2 && ecran <2) {
-                ecran++;
-                ActionBar actionBar = getSupportActionBar();
-                actionBar.setSelectedNavigationItem(ecran);
-            }
-
-        }
-        */
-
-
-
-        //evento de recepção de tensões de células para memorizar
-        //501 corresponde ao indice 0
-        if (event.getResult()[0]>=501 &&  event.getResult()[0]<=596) {
-            tensoesdascelulas[  ( event.getResult()[0] -501)  ]= (short) event.getResult()[1];
-
-        }
-
-        //evento de recepção de shunts de células para memorizar
-        //601 corresponde ao indice 0
-        if (event.getResult()[0]>=601 &&  event.getResult()[0]<=696) {
-            if (event.getResult()[1]==1 ) shuntscelulas[  ( event.getResult()[0] -601)  ]= true;
-            else shuntscelulas[  ( event.getResult()[0] -601)  ]= false;
-
-        }
-
-
-
-
+        //the system may end the app at any time
+        if (SystemClock.elapsedRealtime() - savedAt >= SAVE_INTERVAL) saveValues(instance);
     }
 
 
     //receber eventos da page2
-    @Subscribe
-    public void recebereventospage2 (Page2TaskResultEvent event) {
+    private void recebereventospage2 (Page2TaskResultEvent event) {
         //Toast.makeText(this,"Resultado:"+ event.getResult()[0] +"/"+event.getResult()[1], Toast.LENGTH_SHORT).show();
 
-        //evento acertar parciais 1 kWh e km
-        if (event.getResult() == 3001) {
-
-
-            //acertar kWh
-            if (!AltTripModeMain)  valoresmemorizados[199]=valoresmemorizados[59];
-            else valoresmemorizados[199]=valoresmemorizados[106];
-
-            actualizarpaginas(valoresmemorizados);
-
-            //acertar km
-            valoresmemorizados[198]=valoresmemorizados[66];
-            actualizarpaginas(valoresmemorizados);
-
-
-
-            SharedPreferences settings = getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
-            SharedPreferences.Editor editor = settings.edit();
-            //grava valores actuais
-            int i;
-            for (i=0; i<=199;i++) editor.putInt("valoresmemorizados" + i, valoresmemorizados[i]);
-            editor.commit();
-
-
-
-            toast("Trip 1 was reset!");
-
-        }
-
-
-        //evento acertar parciais 2 kWh e km
-        if (event.getResult() == 3002) {
-
-
-            //acertar kWh
-            if (!AltTripModeMain)  valoresmemorizados[197]=valoresmemorizados[59];
-            else valoresmemorizados[197]=valoresmemorizados[106];
-
-            //acertar km
-            valoresmemorizados[196]=valoresmemorizados[66];
-            actualizarpaginas(valoresmemorizados);
-
-
-            SharedPreferences settings = getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
-            SharedPreferences.Editor editor = settings.edit();
-            //grava valores actuais
-            int i;
-            for (i=0; i<=199;i++) editor.putInt("valoresmemorizados"+i, valoresmemorizados[i]);
-            editor.commit();
-
-
-            toast("Trip 2 was reset!");
-
-
-        }
-
-
-        //evento rodar autonomia
+        //the button at the range changes between distance and energy
         if (event.getResult() == 3003) {
 
-            valoresmemorizados[195]++;
-            if (valoresmemorizados[195]>2 ||valoresmemorizados[195]<0 ) valoresmemorizados[195]=0;
-
-            switch (valoresmemorizados[195]) {
-                case 0:
-                    toast("Range from Car");
-                    break;
-
-                case 1:
-                    toast("Range from Trip1");
-                    break;
-
-                case 2:
-                    toast("Range from Trip2");
-                    break;
-
+            if (valoresmemorizados[Index.RANGE_DISPLAY] == KangooValues.RANGE_AS_ENERGY) {
+                valoresmemorizados[Index.RANGE_DISPLAY] = KangooValues.RANGE_AS_DISTANCE;
+                toast("Range from the car");
+            } else {
+                valoresmemorizados[Index.RANGE_DISPLAY] = KangooValues.RANGE_AS_ENERGY;
+                toast("Available energy");
             }
 
             actualizarpaginas(valoresmemorizados);
-
-
-
-
-
         }
-
-        //evento single press reset button
-        if (event.getResult() == 3004) {
-
-            toast("To Reset press and hold button for 1 second");
-
-
-        }
-
-
-
     }
 
 
 
     //receber eventos da page1
-    @Subscribe
-    public void recebereventospage1 (Page1TaskResultEvent event) {
+    private void recebereventospage1 (Page1TaskResultEvent event) {
 
         //evento mostrar VIN
         if (event.getResult() == 4001) {
 
 
-            char a = (char) (valoresmemorizados[79] & 255);
-            char b = (char) (valoresmemorizados[79] >> 8 & 255);
-            char c = (char) (valoresmemorizados[79] >> 16 & 255);
-            char d = (char) (valoresmemorizados[79] >> 24 & 255);
-
-
-            char a1 = (char) (valoresmemorizados[80] & 255);
-            char b1 = (char) (valoresmemorizados[80] >> 8 & 255);
-            char c1 = (char) (valoresmemorizados[80] >> 16 & 255);
-            char d1 = (char) (valoresmemorizados[80] >> 24 & 255);
-
-            char a2 = (char) (valoresmemorizados[81] & 255);
-            char b2 = (char) (valoresmemorizados[81] >> 8 & 255);
-            char c2 = (char) (valoresmemorizados[81] >> 16 & 255);
-            char d2 = (char) (valoresmemorizados[81] >> 24 & 255);
-
-            char a3 = (char) (valoresmemorizados[82] & 255);
-            char b3 = (char) (valoresmemorizados[82] >> 8 & 255);
-            char c3 = (char) (valoresmemorizados[82] >> 16 & 255);
-            char d3 = (char) (valoresmemorizados[82] >> 24 & 255);
-
-            char e = (char) valoresmemorizados[83];
-
+            KangooValues car = new KangooValues(valoresmemorizados);
+            String vin = KangooValues.NO_VALUE;
+            if (valoresmemorizados[Index.VIN_3] != KangooValues.UNKNOWN) {
+                vin = car.characters(Index.VIN_3, 1) + car.characters(Index.VIN_4_TO_7, 4)
+                        + car.characters(Index.VIN_8_TO_11, 4) + car.characters(Index.VIN_12_TO_15, 4)
+                        + car.characters(Index.VIN_16_TO_19, 4);
+            }
 
             AlertDialog.Builder alertDialogBuilder = new AlertDialog.Builder(this);
 
@@ -594,7 +312,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
             // set dialog message
             alertDialogBuilder
-                    .setMessage(""+e+d3+c3+b3+a3+d2+c2+b2+a2+d1+c1+b1+a1+d+c+b+a)
+                    .setMessage(vin)
                     .setCancelable(true);
 
 
@@ -641,12 +359,12 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         keepscreenMain = settings.getBoolean("keepscreenon",false);
         reverseModeMain = settings.getBoolean("reversemodeon", false);
         SimplePointerModeMain = settings.getBoolean("simplepointeron", false);
-        AltTripModeMain =  settings.getBoolean("alttripon", false);
         MilesModeMain = settings.getBoolean("milesmodeon",false);
         autonightmode = settings.getBoolean("autonightmode", false);
         noite = settings.getBoolean("night", false);
+        applyAutomaticNightMode(this);
         tipounidades = settings.getInt("tipounidades",0);
-        tipobateria = settings.getInt("tipobateria",0);
+        carModel = settings.getInt("carmodel", CAR_MAXI);
 
 
         // Check whether we're recreating a previously destroyed instance
@@ -656,30 +374,15 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             tensoesdascelulas = savedInstanceState.getShortArray("celulas");
             shuntscelulas = savedInstanceState.getBooleanArray("shunts");
             ecran = savedInstanceState.getInt("ecranactual");
+            valuesSource = savedInstanceState.getString("source");
 
         } else {
-            //invalida valores
-            int i;
-            int invalido = Integer.MAX_VALUE;
-            for (i=0;i<200;i++) valoresmemorizados[i]= invalido;
-            short invalidoshort = Short.MAX_VALUE;
-            for (i=0;i<96;i++) tensoesdascelulas[i]= invalidoshort;
-            for (i=0;i<96;i++) shuntscelulas[i]= false;
-            ecran = settings.getInt("ecran", 1);
-
-            //recupera valores actuais
-            //toast("Loading...");
-            for (i=0; i<=199;i++) valoresmemorizados[i]=settings.getInt("valoresmemorizados"+i,invalido );
-            for (i=0;i<96;i++) tensoesdascelulas[i]= (short) settings.getInt("tensoesdascelulas"+i,invalidoshort);
-            for (i=0;i<96;i++) shuntscelulas[i]= settings.getBoolean("shunts"+i,false);
-
-
-
-
+            if (!keepPage) ecran = 0;
+            valuesSource = ElmSimulation.source(this);
+            loadValues();
         }
 
-        //verifica selecção da autonomia
-        if (valoresmemorizados[195]==Integer.MAX_VALUE) valoresmemorizados[195]=0;
+        keepPage = false;
 
         //tamanho do ecran utilizável, dimensão mínima em dp
         smallestwidthdp = this.getResources().getConfiguration().smallestScreenWidthDp;
@@ -705,6 +408,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         //TABLET = true;
 
         instance = this;
+        allPagesShown = TABLET ^ reverseModeMain;
 
 
 
@@ -712,25 +416,23 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
 
         if (!landscape) {
-            if (TABLET ^ reverseModeMain) setContentView(R.layout.main_act_tablet);
+            if (allPagesShown) setContentView(R.layout.main_act_tablet);
             else setContentView(R.layout.main_act);
         }
         else {
-            if (TABLET ^ reverseModeMain) setContentView(R.layout.main_act_tablet_land);
+            if (allPagesShown) setContentView(R.layout.main_act_tablet_land);
             else setContentView(R.layout.main_act_land);
         }
+        EdgeToEdgeHelper.apply(this);
+        if (ElmSimulation.AVAILABLE) replayBar = new ReplayBar(this);
 
 
         MyBus.getInstance().register(this);
 
 
-        //comunica à BTELMasynctask o novo contexto
-
-        MyBus.getInstance().post(new MainTaskContextEvent(instance));
 
 
-
-        if (!(TABLET  ^ reverseModeMain)) {
+        if (!allPagesShown) {
 
 
             // Set up the action bar.
@@ -810,78 +512,18 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         }
 
 
-        //barra de notificações
-
-
-        mBuilder =
-                new NotificationCompat.Builder(this)
-                        .setSmallIcon(R.mipmap.ic_notification_2_launcher)
-                        .setContentTitle("Fluence ZE Spy")
-                        .setContentText("Running in background")
-                        //.setCategory(Notification.CATEGORY_STATUS)
-                        .setAutoCancel(false)
-                        .setOngoing(true)
-                        .setPriority(-1);
-
-        // Creates an explicit intent for an Activity in your app
-        Intent resultIntent = new Intent(MainActivity.this, MainActivity.class );
-
-        // The stack builder object will contain an artificial back stack for the
-        // started Activity.
-        // This ensures that navigating backward from the Activity leads out of
-        // your application to the Home screen.
-        TaskStackBuilder stackBuilder = TaskStackBuilder.create(this);
-        // Adds the back stack for the Intent (but not the Intent itself)
-        //stackBuilder.addParentStack(MainActivity.class);
-        // Adds the Intent that starts the Activity to the top of the stack
-        stackBuilder.addNextIntent(resultIntent);
-
-        PendingIntent resultPendingIntent = stackBuilder.getPendingIntent(0,PendingIntent.FLAG_UPDATE_CURRENT);
-
-        //PendingIntent resultPendingIntent = PendingIntent.getActivity(this, 0, resultIntent, PendingIntent.FLAG_UPDATE_CURRENT);
-        resultIntent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-
-        mBuilder.setContentIntent(resultPendingIntent);
-
-        mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-
-
         final SharedPreferences settings = getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
 
+        updateValuesSource();
+        if (replayBar != null) replayBar.onResume();
 
-        //inicia asynctaskelm caso não esteja a correr
-        try {
+        //informa a tarefa que não está em pausa
+        BTELMAsyncTask.setPausaMain(false);
 
-            //se a tarefa é null tem de ser criada e arrancada
-            if (tarefa == null) {
-                tarefa = new BTELMAsyncTask(instance);
-                tarefa.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
-                if (debugModeMain) toast("tarefa era null, arrancada");
-            }
-            //se não é null verificar se já está a correr
-            else {
-                //se está em run ou pending (pre-execute)
-                if ( tarefa.getStatus()==AsyncTask.Status.RUNNING || tarefa.getStatus()==AsyncTask.Status.PENDING  ) {
-                    if (debugModeMain) toast ("tarefa estava em run ou pre-execute");
-                }
-                //se está já finalizada
-                else {
-                    if (debugModeMain) toast ("tarefa estava finalizada, arrancando novamente");
-                    tarefa = new BTELMAsyncTask(instance);
-                    tarefa.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+        ElmSimulation.showLabel(this);
 
-                }
-            }
-
-        }
-        catch (Exception e){  if (debugModeMain) toast ("Exception ao iniciar a thread:"+e); }
-
-
-
+        //the connection is only started once the disclaimer was accepted
         if(!settings.getBoolean("disclaimer", false)) {
-
-            tarefa.cancel(true);
-
 
             AlertDialog.Builder alertDialogBuilder = new AlertDialog.Builder(this);
 
@@ -890,7 +532,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
             // set dialog message
             alertDialogBuilder
-                    .setMessage(Html.fromHtml("<html>Fluence ZE Spy (“the software”) is provided as is. <b>Use the software at your own risk.</b> " +
+                    .setMessage(Html.fromHtml("<html>" + getString(R.string.app_name) + " (“the software”) is provided as is. <b>Use the software at your own risk.</b> " +
                             "The authors make no warranties as to performance or fitness for a particular purpose, " +
                             "or any other warranties whether expressed or implied. No oral or written communication " +
                             "from or information provided by the authors shall create a warranty. Under no circumstances " +
@@ -913,15 +555,13 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
                             editor.putBoolean("disclaimer", true);
                             editor.apply();
 
-                            if (!( tarefa.getStatus()==AsyncTask.Status.RUNNING || tarefa.getStatus()==AsyncTask.Status.PENDING  )) {
-                                tarefa = new BTELMAsyncTask(instance);
-                                tarefa.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
-
-                            }
+                            startElm();
 
 
                             // current activity
                             dialog.cancel();
+
+                            requestMissingPermissions(false);
                         }
                     })
                     .setNegativeButton("I don't understand",
@@ -944,8 +584,8 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             alertDialog.show();
 
         }
-        else { //envia informação à tarefa que não está em pausa
-            MyBus.getInstance().post(new MainTaskResultEvent(1));
+        else {
+            startElm();
             sair = false;
         }
 
@@ -957,21 +597,131 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             redesenhar = false;
             recriar();
         }
+        else if (settings.getBoolean("disclaimer", false)) requestMissingPermissions(false);
 
     }
 
 
+    //starts the service with the connection to the ELM327, does nothing if it is already running
+    private void startElm() {
+        try {
+            if (debugModeMain) toast(ElmService.isRunning() ? "tarefa estava em run" : "tarefa arrancada");
+            ElmService.start(this);
+        }
+        //the system refuses the start if it does not see the app in the foreground
+        catch (IllegalStateException e){  if (debugModeMain) toast ("Exception ao iniciar a thread:"+e); }
+    }
+
+
+    //asks for the runtime permissions that are still missing
+    //when they are granted onResume() runs again and starts the task
+    private void requestMissingPermissions(boolean userWantsToConnect) {
+
+        ArrayList<String> missing = new ArrayList<String>();
+
+        if (!ElmSimulation.isEnabled(this) && !ElmConnection.isWlan(this)
+                && !PermissionHelper.hasBluetoothConnect(this) && BluetoothAdapter.getDefaultAdapter() != null
+                && (userWantsToConnect || !bluetoothPermissionAsked)) {
+            bluetoothPermissionAsked = true;
+            missing.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+
+        //the only notification is the one of the background mode
+        if (backgroundMain && !PermissionHelper.hasPostNotifications(this) && !notificationPermissionAsked) {
+            notificationPermissionAsked = true;
+            missing.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+
+        if (!missing.isEmpty()) {
+            ActivityCompat.requestPermissions(this, missing.toArray(new String[0]), REQUEST_PERMISSIONS);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+
+        if (requestCode != REQUEST_PERMISSIONS) return;
+
+        //the app works without the notification, so only a missing Bluetooth permission needs a message
+        for (int i = 0; i < grantResults.length; i++) {
+            if (Manifest.permission.BLUETOOTH_CONNECT.equals(permissions[i])
+                    && grantResults[i] != PackageManager.PERMISSION_GRANTED) {
+                PermissionHelper.showBluetoothDenied(this);
+            }
+            //the service may already be running, its notification was hidden so far
+            if (Manifest.permission.POST_NOTIFICATIONS.equals(permissions[i])
+                    && grantResults[i] == PackageManager.PERMISSION_GRANTED) {
+                ElmService.refreshNotification();
+            }
+        }
+    }
+
+
+
+    //the simulation may have been switched on or off in the settings
+    private void updateValuesSource() {
+        String source = ElmSimulation.source(this);
+        if (Objects.equals(source, valuesSource)) return;
+        saveValues(this);
+        valuesSource = source;
+        loadValues();
+    }
+
+    //the last values of the car, or none for the simulation
+    private void loadValues() {
+        Arrays.fill(valoresmemorizados, KangooValues.UNKNOWN);
+        Arrays.fill(tensoesdascelulas, Short.MAX_VALUE);
+        Arrays.fill(shuntscelulas, false);
+        if (valuesSource == null) {
+            SharedPreferences settings = getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
+            for (int i = 0; i < valoresmemorizados.length; i++) {
+                valoresmemorizados[i] = settings.getInt("valoresmemorizados" + i, KangooValues.UNKNOWN);
+            }
+            for (int i = 0; i < tensoesdascelulas.length; i++) {
+                tensoesdascelulas[i] = (short) settings.getInt("tensoesdascelulas" + i, Short.MAX_VALUE);
+                shuntscelulas[i] = settings.getBoolean("shunts" + i, false);
+            }
+        }
+        //by default the range of the car
+        if (valoresmemorizados[Index.RANGE_DISPLAY] == KangooValues.UNKNOWN) {
+            valoresmemorizados[Index.RANGE_DISPLAY] = KangooValues.RANGE_AS_DISTANCE;
+        }
+    }
+
+    //only those of the car, not of a simulation
+    private static void saveValues(Context context) {
+        if (valuesSource != null) return;
+        savedAt = SystemClock.elapsedRealtime();
+        SharedPreferences.Editor editor = context.getSharedPreferences("pt.alexmol.fluencezespy.settings", 0).edit();
+        for (int i = 0; i < valoresmemorizados.length; i++) {
+            editor.putInt("valoresmemorizados" + i, valoresmemorizados[i]);
+        }
+        for (int i = 0; i < tensoesdascelulas.length; i++) {
+            editor.putInt("tensoesdascelulas" + i, tensoesdascelulas[i]);
+            editor.putBoolean("shunts" + i, shuntscelulas[i]);
+        }
+        editor.apply();
+    }
+
+    //the app is no longer visible and may be ended without onDestroy()
+    @Override
+    protected void onStop() {
+        super.onStop();
+        saveValues(this);
+    }
 
     @Override
     protected void onPause() {
         super.onPause();
+        if (replayBar != null) replayBar.onPause();
 
 
         //desligar HSM
         MyBus.getInstance().post(new MainTaskResultEvent(7));
 
         //indica à asynctask que vai entrar em pausa
-        MyBus.getInstance().post(new MainTaskResultEvent(2));
+        BTELMAsyncTask.setPausaMain(true);
 
     }
 
@@ -983,6 +733,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         savedInstanceState.putBooleanArray("shunts", shuntscelulas);
 
         savedInstanceState.putInt("ecranactual", ecran);
+        savedInstanceState.putString("source", valuesSource);
 
         // Always call the superclass so it can save the view hierarchy state
         super.onSaveInstanceState(savedInstanceState);
@@ -995,7 +746,6 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         super.onDestroy();
         if (debugModeMain) toast("Destroy Main");
 
-        MyBus.getInstance().post(new MainTaskResultEvent(5));
 
 
 
@@ -1005,20 +755,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         if (isFinishing()) {
             if (debugModeMain) toast("Main finishing");
 
-            SharedPreferences settings = getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
-
-            SharedPreferences.Editor editor = settings.edit();
-            editor.putInt("ecran", ecran);
-
-            //grava valores actuais
-            //toast("Saving...");
-            int i;
-            for (i=0; i<=199;i++) editor.putInt("valoresmemorizados"+i, valoresmemorizados[i]);
-            for (i=0;i<96;i++) editor.putInt("tensoesdascelulas"+i,tensoesdascelulas[i]);
-            for (i=0;i<96;i++) editor.putBoolean("shunts"+i,shuntscelulas[i]);
-
-
-            editor.commit();
+            saveValues(this);
 
 
         }
@@ -1087,13 +824,11 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
         BluetoothAdapter mBluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
 
-        //Abre a página de settings caso o bluetooth seja supportado e esteja ligado
-        //noinspection SimplifiableIfStatement
-
-        if ((id == R.id.action_settings) && (mBluetoothAdapter != null) && (mBluetoothAdapter.isEnabled()) ){
+        //also without Bluetooth, as WLAN is chosen there
+        if (id == R.id.action_settings) {
 
             //pára asynctaskelm
-            tarefa.cancel(true);
+            ElmService.cancel();
 
             Toast.makeText(MainActivity.this,getString(R.string.pse_wait_disc), Toast.LENGTH_SHORT).show();
 
@@ -1106,10 +841,8 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         if ((id == R.id.action_exit) ){
 
 
-            //se está em run ou pending (pre-execute)
-            if ( tarefa.getStatus()==AsyncTask.Status.RUNNING || tarefa.getStatus()==AsyncTask.Status.PENDING  ) {
-                //pára asynctaskelm
-                tarefa.cancel(true);
+            //pára asynctaskelm, se está a correr
+            if (ElmService.cancel()) {
                 Toast.makeText(MainActivity.this, getString(R.string.pse_wait_disc), Toast.LENGTH_SHORT).show();
                 //liga flag sair
                 sair = true;
@@ -1129,33 +862,15 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
         if ((id == R.id.connected_no) ){
 
+            //without the permission the task would end at once
+            if (!ElmSimulation.isEnabled(this) && !ElmConnection.isWlan(this)
+                    && !PermissionHelper.hasBluetoothConnect(this) && mBluetoothAdapter != null) {
+                requestMissingPermissions(true);
+                return true;
+            }
 
             //inicia asynctaskelm caso não esteja a correr
-            try {
-
-                //se a tarefa é null tem de ser criada e arrancada
-                if (tarefa == null) {
-                    tarefa = new BTELMAsyncTask(instance);
-                    tarefa.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
-                    if (debugModeMain) toast("tarefa era null, arrancada");
-                }
-                //se não é null verificar se já está a correr
-                else {
-                    //se está em run ou pending (pre-execute)
-                    if ( tarefa.getStatus()==AsyncTask.Status.RUNNING || tarefa.getStatus()==AsyncTask.Status.PENDING  ) {
-                        if (debugModeMain) toast ("tarefa estava em run ou pre-execute");
-                    }
-                    //se está já finalizada
-                    else {
-                        if (debugModeMain) toast ("tarefa estava finalizada, arrancando novamente");
-                        tarefa = new BTELMAsyncTask(instance);
-                        tarefa.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
-
-                    }
-                }
-
-            }
-            catch (Exception e){  if (debugModeMain) toast ("Exception ao iniciar a thread:"+e); }
+            startElm();
 
             return true;
         }
@@ -1218,9 +933,9 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     private void actualizapasso(String link) {
 
 
-        if ( !(TABLET ^ reverseModeMain)) {
+        if (!allPagesShown) {
 
-            Page1 fragmento = (Page1) mSectionsPagerAdapter.getRegisteredFragment(1);
+            Page1 fragmento = (Page1) mSectionsPagerAdapter.getRegisteredFragment(PAGE_GENERAL);
 
             if (fragmento != null) {
 
@@ -1273,22 +988,22 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     private void actualizarpaginas(int[] arrayd) {
 
         //se modo swipe views
-        if ( !(TABLET ^ reverseModeMain)) {
+        if (!allPagesShown) {
             try {
 
-                Page1 fragmentoy1 = (Page1) mSectionsPagerAdapter.getRegisteredFragment(1);
+                Page1 fragmentoy1 = (Page1) mSectionsPagerAdapter.getRegisteredFragment(PAGE_GENERAL);
 
                 if (fragmentoy1 != null) {
                     fragmentoy1.actpag1(arrayd);
                 }
 
-                Page2 fragmentoy2 = (Page2) mSectionsPagerAdapter.getRegisteredFragment(2);
+                Page2 fragmentoy2 = (Page2) mSectionsPagerAdapter.getRegisteredFragment(PAGE_DRIVING);
 
                 if (fragmentoy2 != null) {
                     fragmentoy2.actpag2(arrayd);
                 }
 
-                Page0 fragmentoy0 = (Page0) mSectionsPagerAdapter.getRegisteredFragment(0);
+                Page0 fragmentoy0 = (Page0) mSectionsPagerAdapter.getRegisteredFragment(PAGE_BATTERY);
 
                 if (fragmentoy0 != null) {
                     fragmentoy0.actpag0(arrayd);
@@ -1313,47 +1028,10 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             fragmento2.actpag2(arrayd);
 
 
-            //se for usada uma página main sem fragmentos
-            //actpagmain(arrayd);
-
         }
 
 
     }
-
-    //se for usada uma página main sem fragmentos
-    /*
-    public void actpagmain(int[] arraym) {
-        int invalido = Integer.MAX_VALUE;
-
-        if (arraym[28]!= invalido) {
-
-                TextView view = (TextView) findViewById(R.id.hvloads_m);
-                double temp = ((double) arraym[28]) / 10.0;
-                view.setText("HV Loads: " + String.format("%2.1f", temp) + "kW");
-
-        }
-
-    }
-    */
-
-
-
-
-
-    private void mostranotificacao(int codigo) {
-
-        mNotificationManager.notify(codigo, mBuilder.build());
-    }
-
-
-    private void cancelatodasnotif() {
-
-        mNotificationManager.cancelAll();
-    }
-
-
-
 
     //função que verifica o resultado do pedido de ligação de bluetooth ao utilizador
     @Override
@@ -1384,25 +1062,22 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     }
 
 
+    //the automatic mode follows the dark mode of the system
+    static void applyAutomaticNightMode(Context context) {
+        if (!autonightmode) return;
+        int mode = context.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        noite = mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+
     public void recriar() {
 
 
 
-        if (autonightmode) {
-
-
-            if (valoresmemorizados[42] != Integer.MAX_VALUE && valoresmemorizados[42] == 1)
-                noite = true;
-
-            if (valoresmemorizados[42] != Integer.MAX_VALUE && valoresmemorizados[42] == 0)
-                noite = false;
-
-        }
-
         SharedPreferences settings = getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
 
         SharedPreferences.Editor editor = settings.edit();
-        editor.putInt("ecran", ecran);
+        keepPage = true;
         editor.putBoolean("night", noite);
         editor.commit();
 

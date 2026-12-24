@@ -21,7 +21,7 @@
         <RelativeLayout
             android:layout_width="fill_parent"
             android:layout_height="0dp"
-            android:layout_weight="0.6"
+            android:layout_weight="0.37"
             android:id="@+id/cima">
 
 
@@ -34,7 +34,7 @@
                 <RelativeLayout
                     android:layout_width="0dip"
                     android:layout_height="fill_parent"
-                    android:layout_weight="0.25">
+                    android:layout_weight="0.21">
 
 
                     <TextView
@@ -143,7 +143,7 @@
                 <RelativeLayout
                     android:layout_width="0dip"
                     android:layout_height="fill_parent"
-                    android:layout_weight="0.25">
+                    android:layout_weight="0.18">
 
 
                     <TextView
@@ -194,79 +194,164 @@
                         android:layout_below="@+id/dcdcw"
                         android:layout_centerHorizontal="true" />
 
-                    <ImageView
-                        android:layout_width="@dimen/largura_bat12v"
-                        android:layout_height="@dimen/largura_bat12v"
-                        android:id="@+id/sol"
-                        android:src="@drawable/sun"
-                        android:scaleType="fitCenter"
-                        android:layout_alignParentTop="false"
-                        android:layout_centerHorizontal="true"
-                        android:layout_above="@+id/sunshine_1" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:text="SUN"
-                        android:id="@+id/sunshine_1"
-                        android:textColor="#000000"
-                        android:textSize="@dimen/fonte_pequena"
-                        android:singleLine="false"
-                        android:layout_alignParentBottom="true"
-                        android:layout_centerHorizontal="true"
-                        android:textAlignment="center"
-                        android:foregroundGravity="center_vertical|center_horizontal"
-                        android:gravity="center_vertical|center_horizontal" />
-                </RelativeLayout>
-
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.25">
-
-
-                    <!--<TextView-->
-                        <!--android:layout_width="wrap_content"-->
-                        <!--android:layout_height="wrap_content"-->
-                        <!--android:textAppearance="?android:attr/textAppearanceMedium"-->
-                        <!--android:text="test"-->
-                        <!--android:id="@+id/testa_1"-->
-                        <!--android:textColor="#000000"-->
-                        <!--android:textSize="@dimen/fonte_normal"-->
-                        <!--android:singleLine="false"-->
-                        <!--android:layout_alignParentTop="true"-->
-                        <!--android:layout_alignParentLeft="true"-->
-                        <!--android:layout_alignParentStart="true" />-->
 
                 </RelativeLayout>
 
                 <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.25">
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="0.61">
 
-                    <!--
-                    <TextView
+                    <TableLayout
+                        android:id="@+id/temperatures_1"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/totspent_1"
-                        android:textColor="#000000"
-                        android:textSize="@dimen/fonte_normal"
-                        android:singleLine="false"
                         android:layout_alignParentTop="true"
-                        android:layout_alignParentLeft="true"
-                        android:layout_alignParentStart="true" />
-                        -->
+                        android:layout_alignParentRight="true">
+
+                        <TableRow
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:text="External temp :"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                            <TextView
+                                android:id="@+id/tempoutside_1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="3dp"
+                                android:text="-"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                        </TableRow>
+
+                        <TableRow
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:text="DCDC converter temp :"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                            <TextView
+                                android:id="@+id/dcdctemp_1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="3dp"
+                                android:text="-"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                        </TableRow>
+
+                        <TableRow
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:text="HV battery temp :"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                            <TextView
+                                android:id="@+id/battemp_1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="3dp"
+                                android:text="-"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                        </TableRow>
+
+                        <TableRow
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:text="Inverter temp :"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                            <TextView
+                                android:id="@+id/invtemp_1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="3dp"
+                                android:text="-"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                        </TableRow>
+
+                        <TableRow
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:text="Stator temp :"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                            <TextView
+                                android:id="@+id/motortemp_1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="3dp"
+                                android:text="-"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                        </TableRow>
+
+                        <TableRow
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:text="Water temp :"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                            <TextView
+                                android:id="@+id/watertemp_1"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginLeft="3dp"
+                                android:text="-"
+                                android:textColor="#000000"
+                                android:textSize="@dimen/fonte_pequena" />
+
+                        </TableRow>
+
+                    </TableLayout>
 
                 </RelativeLayout>
 
-
-
-
-
-                </LinearLayout>
+            </LinearLayout>
 
         </RelativeLayout>
 
@@ -275,458 +360,222 @@
             android:layout_width="fill_parent"
             android:layout_height="0dp"
             android:layout_centerInParent="true"
-            android:layout_weight="0.5"
+            android:layout_weight="0.63"
             android:id="@+id/baixo">
 
+            <LinearLayout
+                android:id="@+id/cararea_1"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
 
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="false"
+                    android:gravity="bottom"
+                    android:orientation="horizontal">
 
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
 
+                        <ImageView
+                            android:id="@+id/bateria12v"
+                            android:layout_width="@dimen/largura_bat12v"
+                            android:layout_height="@dimen/altura_bat12v"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/bat12v_1" />
 
-            <ImageView
-                android:layout_width="fill_parent"
-                android:layout_height="fill_parent"
-                android:id="@+id/carroback"
-                android:layout_alignParentBottom="true"
-                android:layout_alignParentRight="true"
-                android:layout_alignParentEnd="true"
-                android:src="@drawable/fze_cut3"
-                android:scaleType="fitXY"
-                android:alpha="0.5" />
+                        <TextView
+                            android:id="@+id/battery12v_1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:text="-"
+                            android:textColor="#000000"
+                            android:textSize="@dimen/fonte_normal" />
 
+                    </LinearLayout>
 
-            <ImageView
-                android:layout_width="fill_parent"
-                android:layout_height="fill_parent"
-                android:id="@+id/carrocharging"
-                android:layout_alignParentBottom="true"
-                android:layout_alignParentRight="true"
-                android:layout_alignParentEnd="true"
-                android:src="@drawable/fze_charge"
-                android:scaleType="fitXY"
-                android:visibility="invisible" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
 
+                        <ImageView
+                            android:id="@+id/aux_hv"
+                            android:layout_width="@dimen/largura_bat12v"
+                            android:layout_height="@dimen/altura_auxcons"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/aux_cons"
+                            android:visibility="invisible" />
 
+                        <TextView
+                            android:id="@+id/hvcons"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:text="-"
+                            android:textColor="#000000"
+                            android:textSize="@dimen/fonte_normal" />
 
+                    </LinearLayout>
 
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
 
+                        <TextView
+                            android:id="@+id/motorlabel_1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:text="Motor"
+                            android:textColor="#000000"
+                            android:textSize="@dimen/fonte_pequena" />
 
+                        <TextView
+                            android:id="@+id/motoramp_1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:text="-"
+                            android:textColor="#000000"
+                            android:textSize="@dimen/fonte_normal" />
 
-            <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-                android:layout_width="fill_parent" android:layout_height="fill_parent"
-                android:id="@+id/layoutContainerH" android:orientation="horizontal"
-                android:baselineAligned="false">
+                    </LinearLayout>
 
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
 
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:text="Heater"
+                            android:textColor="#000000"
+                            android:textSize="@dimen/fonte_pequena" />
 
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.20"
+                        <TextView
+                            android:id="@+id/heater_1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:text="-"
+                            android:textColor="#000000"
+                            android:textSize="@dimen/fonte_normal" />
 
-                    android:longClickable="true">
+                    </LinearLayout>
 
+                    <LinearLayout
+                        android:id="@+id/soccolumn_1"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical">
+
+                        <ProgressBar
+                            style="@style/ProgressVertical"
+                            android:id="@+id/pb_soc_1"
+                            android:layout_width="12dp"
+                            android:layout_height="@dimen/altura_auxcons"
+                            android:max="100" />
+
+                        <TextView
+                            android:id="@+id/soc_1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:singleLine="true"
+                            android:text="-"
+                            android:textColor="#000000"
+                            android:textSize="@dimen/fonte_normal" />
+
+                    </LinearLayout>
+
+                </LinearLayout>
+
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp">
 
                     <ImageView
-                        android:layout_width="@dimen/largura_bat12v"
-                        android:layout_height="@dimen/altura_bat12v"
-                        android:id="@+id/bateria12v"
-                        android:src="@drawable/bat12v_1"
+                        android:id="@+id/carroback"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:scaleType="fitCenter"
-                        android:alpha="0.75"
-                        android:layout_centerInParent="true" />
-
-
-                <!--    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:text="SOC"
-                        android:id="@+id/soc12v_1"
-                        android:textColor="#000000"
-                        android:textSize="@dimen/fonte_pequena"
-                        android:singleLine="true"
-                        android:layout_above="@+id/battery12v_1"
-                        android:layout_centerHorizontal="true" />
--->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:text="12V"
-                        android:id="@+id/battery12v_1"
-                        android:textColor="#000000"
-                        android:textSize="@dimen/fonte_normal"
-                        android:singleLine="true"
-                        android:layout_above="@+id/bateria12v"
-                        android:layout_centerHorizontal="true" />
+                        android:src="@drawable/car_maxi"
+                        android:adjustViewBounds="true"
+                        android:alpha="0.85" />
 
                     <ImageView
-                        android:layout_width="@dimen/largura_bat12v"
-                        android:layout_height="@dimen/altura_auxcons"
-                        android:id="@+id/aux_hv"
-                        android:layout_below="@+id/bateria12v"
-                        android:layout_centerHorizontal="true"
-                        android:src="@drawable/aux_cons"
-                        android:layout_alignParentTop="false"
-                        android:scaleType="fitStart"
-                        android:alpha="0.75"
+                        android:id="@+id/carrocharging"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/car_maxi_charging"
+                        android:adjustViewBounds="true"
+                        android:visibility="invisible" />
+
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end"
+                    android:layout_marginRight="5dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/evse_1"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:singleLine="true"
+                        android:text="-"
+                        android:textColor="#000000"
+                        android:textSize="@dimen/fonte_normal2"
+                        android:visibility="invisible" />
+
+                    <ImageView
+                        android:id="@+id/timetofullicon_1"
+                        android:layout_width="@dimen/altura_auxcons"
+                        android:layout_height="@dimen/altura_seta"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/timetofull"
+                        android:layout_marginLeft="12dp"
                         android:visibility="invisible" />
 
                     <TextView
+                        android:id="@+id/timetofull_1"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/hvcons"
-                        android:textColor="#000000"
-                        android:textSize="@dimen/fonte_normal"
                         android:singleLine="true"
-                        android:layout_below="@+id/aux_hv"
-                        android:layout_centerHorizontal="true" />
-
-                </RelativeLayout>
-
-
-
-
-
-
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.20">
-
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/dcdctemp_1"
+                        android:text="-"
                         android:textColor="#000000"
-                        android:background="#97ffffff"
-                        android:textSize="@dimen/fonte_pequena"
-                        android:singleLine="false"
-                        android:text="C"
-                        android:layout_centerHorizontal="true"
-                        android:layout_centerVertical="true" />
+                        android:textSize="@dimen/fonte_normal2"
+                        android:layout_marginLeft="6dp"
+                        android:visibility="invisible" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/invtemp_1"
-                        android:textColor="#000000"
-                        android:textSize="@dimen/fonte_pequena"
-                        android:singleLine="false"
-                        android:text="C"
-                        android:background="#64ffffff"
-                        android:layout_below="@+id/dcdctemp_1"
-                        android:layout_centerHorizontal="true" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/motortemp_1"
-                        android:textColor="#000000"
-                        android:textSize="@dimen/fonte_pequena"
-                        android:singleLine="false"
-                        android:text="C"
-                        android:background="#64ffffff"
-                        android:layout_below="@+id/invtemp_1"
-                        android:layout_centerHorizontal="true" />
-
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="?android:attr/textAppearanceMedium"
-                        android:id="@+id/motoramp_1"
-                        android:textColor="#000000"
-                        android:textSize="@dimen/fonte_normal"
-                        android:singleLine="false"
-                        android:layout_below="@+id/motortemp_1"
-                        android:layout_centerHorizontal="true"
-                        android:layout_marginTop="5dp"
-                        android:text="0,0kW"
-                        android:background="#64ffffff" />
-
-                </RelativeLayout>
-
-
-
-
-
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.3"
-                    >
-
-
-                    <LinearLayout
-                        android:orientation="vertical"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent">
-
-                        <RelativeLayout
-                            android:layout_width="fill_parent"
-                            android:layout_height="0dp"
-                            android:layout_weight="1.0">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="?android:attr/textAppearanceMedium"
-                                android:id="@+id/tempinside_1"
-                                android:textColor="#000000"
-                                android:textSize="@dimen/fonte_pequena"
-                                android:singleLine="false"
-                                android:layout_alignParentBottom="true"
-                                android:layout_centerHorizontal="true"
-                                android:text="C" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="?android:attr/textAppearanceMedium"
-                                android:id="@+id/tempoutside_1"
-                                android:textColor="#000000"
-                                android:textSize="@dimen/fonte_pequena"
-                                android:singleLine="false"
-                                android:layout_alignParentTop="true"
-                                android:layout_centerHorizontal="true"
-                                android:text="C" />
-
-                        </RelativeLayout>
-
-                        <RelativeLayout
-                            android:layout_width="fill_parent"
-                            android:layout_height="0dp"
-                            android:layout_weight="1.0">
-
-                        </RelativeLayout>
-
-                        <RelativeLayout
-                            android:layout_width="fill_parent"
-                            android:layout_height="0dp"
-                            android:layout_weight="1.0">
-
-                        </RelativeLayout>
-
-
-                    </LinearLayout>
-
-
-
-
-                        </RelativeLayout>
-
-
-
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.3">
-
-
-                    <!--
-                    <ProgressBar
-                        android:id="@+id/pb_soc_1"
-                        style="?android:attr/progressBarStyle"
-                        android:layout_width="fill_parent"
-                        android:layout_height="fill_parent"
-                        android:layout_gravity="center_horizontal"
-                        android:minWidth="40dp"
-                        android:max="100"
-                        android:progressDrawable="@drawable/progressbar_hsoc"
-                        android:layout_alignParentBottom="true"
-                        android:layout_centerHorizontal="true"
-                        />
-                    -->
-
-
-                    <LinearLayout
-                        android:orientation="vertical"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent">
-
-                        <RelativeLayout
-                            android:layout_width="fill_parent"
-                            android:layout_height="0dp"
-                            android:layout_weight="1.2">
-
-                        </RelativeLayout>
-
-                        <RelativeLayout
-                            android:layout_width="fill_parent"
-                            android:layout_height="0dp"
-                            android:layout_weight="1">
-
-                            <ProgressBar
-                                android:id="@+id/pb_soc_1"
-                                android:layout_width="12dip"
-                                android:layout_height="fill_parent"
-                                style="@style/ProgressVertical"
-                                android:max="100"
-
-                                android:layout_centerVertical="true"
-                                android:layout_alignParentLeft="true"
-                                android:layout_alignParentStart="true" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="?android:attr/textAppearanceLarge"
-                                android:text="SOC"
-                                android:id="@+id/socx475_1"
-                                android:textColor="#000000"
-                                android:textSize="@dimen/fonte_normal"
-                                android:layout_centerVertical="true"
-                                android:layout_toRightOf="@+id/pb_soc_1"
-                                android:layout_toEndOf="@+id/pb_soc_1"
-                                android:background="#40ffffff" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="?android:attr/textAppearanceMedium"
-                                android:id="@+id/battemp_1"
-                                android:textColor="#000000"
-                                android:textSize="@dimen/fonte_pequena"
-                                android:singleLine="false"
-                                android:layout_alignParentTop="true"
-                                android:layout_alignParentRight="true"
-                                android:layout_alignParentEnd="true" />
-                        </RelativeLayout>
-
-                        <RelativeLayout
-                            android:layout_width="fill_parent"
-                            android:layout_height="0dp"
-                            android:layout_weight="1.3">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="?android:attr/textAppearanceMedium"
-                                android:text="hh:mm"
-                                android:id="@+id/timetofull_1"
-                                android:textColor="#000000"
-                                android:textSize="@dimen/fonte_normal2"
-                                android:singleLine="true"
-                                android:layout_alignParentBottom="true"
-                                android:layout_alignParentRight="true"
-                                android:layout_alignParentEnd="true"
-                                android:layout_marginRight="5dp"
-                                android:visibility="invisible" />
-
-                            <ImageView
-                                android:layout_width="@dimen/altura_auxcons"
-                                android:layout_height="@dimen/altura_seta"
-                                android:id="@+id/timetofullicon_1"
-                                android:src="@drawable/timetofull"
-                                android:scaleType="fitCenter"
-                                android:layout_above="@+id/timetofull_1"
-                                android:layout_alignParentRight="true"
-                                android:layout_alignParentEnd="true"
-                                android:visibility="invisible" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="?android:attr/textAppearanceMedium"
-                                android:text="A"
-                                android:id="@+id/evse_1"
-                                android:textColor="#000000"
-                                android:textSize="@dimen/fonte_normal2"
-                                android:singleLine="true"
-                                android:layout_above="@+id/timetofullicon_1"
-                                android:layout_alignRight="@+id/timetofull_1"
-                                android:layout_alignEnd="@+id/timetofull_1"
-                                android:visibility="invisible" />
-                        </RelativeLayout>
-
-
-                    </LinearLayout>
-
-
-                </RelativeLayout>
-
-
-
-
+                </LinearLayout>
 
             </LinearLayout>
 
-
-
-            <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-                android:layout_width="fill_parent" android:layout_height="fill_parent"
-                android:id="@+id/layoutContainerH2" android:orientation="horizontal"
-                android:baselineAligned="false">
-
-
-
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.13"
-
-                    android:longClickable="true">
-
-                </RelativeLayout>
-
-
-
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.14"
-
-                    android:longClickable="true">
-
-                    <ImageView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:id="@+id/ventaxrad"
-                        android:src="@drawable/fan"
-                        android:scaleType="fitCenter"
-                        android:scaleX="1"
-                        android:visibility="invisible"
-                        android:layout_centerVertical="true"
-                        android:layout_centerHorizontal="true"
-                        android:layout_marginLeft="10dp" />
-                </RelativeLayout>
-
-
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.13"
-
-                    android:longClickable="true">
-
-                </RelativeLayout>
-
-
-                <RelativeLayout
-                    android:layout_width="0dip"
-                    android:layout_height="fill_parent"
-                    android:layout_weight="0.60"
-
-                    android:longClickable="true">
-
-                </RelativeLayout>
-
-
-
-
-            </LinearLayout>
-
-
-
-
-
-            </RelativeLayout>
+        </RelativeLayout>
 
 
 
@@ -790,8 +639,8 @@
         android:layout_height="wrap_content"
         android:text="Start AsyncTask"
         android:layout_centerVertical="true"
-        android:layout_toRightOf="@+id/socx475_1"
-        android:layout_toEndOf="@+id/socx475_1" />
+        android:layout_toRightOf="@+id/soc_1"
+        android:layout_toEndOf="@+id/soc_1" />
     -->
 
 </RelativeLayout>
