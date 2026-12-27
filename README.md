@@ -2,7 +2,7 @@
 
 Android app that shows data of a Renault Kangoo ZE via an ELM327 adapter with Bluetooth or WLAN: battery values, the voltages of all 96 cells, and values for charging and driving.
 
-It is a fork of [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy) by avataranedotas, who wrote the original app for the Renault Fluence ZE. Many thanks for publishing the source code.
+It is a fork of [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy) by [@avataranedotas](https://github.com/avataranedotas), who wrote the original app for the Renault Fluence ZE. Many thanks for publishing the source code.
 
 - **Status:** tested on short drives with one car. Only some of the signals are confirmed at the car, so values can be wrong or missing. Do not operate the app while driving, and read [Very important](#very-important) first.
 - **Supported car:** Renault Kangoo ZE (X61) with the 22 kWh battery. It was tested with a car from before the facelift of 2013 (phase 1). Cars after the facelift (phase 2) are not checked yet. The 33 kWh battery is not supported yet. It can be added if there is interest and someone with such a car [helps with testing](docs/testing.md#33-kwh-battery).
@@ -61,7 +61,7 @@ Nothing of this has been started, and there is no date for it.
 
 ## Credits
 
-- [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy) by avataranedotas: the original app, its code is the base of this one.
+- [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy) by [@avataranedotas](https://github.com/avataranedotas): the original app, its code is the base of this one.
 - [CanZE](https://github.com/fesch/CanZE): its definitions for the ZOE were used to compare the broadcast frames.
 - [OVMS](https://github.com/openvehicles/Open-Vehicle-Monitoring-System-3) (Open Vehicle Monitoring System): its module for the ZOE and the Kangoo is the reference for planned signals, such as the status of the doors.
 
