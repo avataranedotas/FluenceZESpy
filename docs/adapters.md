@@ -20,7 +20,7 @@ Tested adapters:
 | KONNWEI, Bluetooth | v1.5 | 1.1 s |
 | Vgate iCar Pro 2S (vLink), Bluetooth | v2.3 | 0.7 s |
 | Low-cost adapter without a brand, WLAN | v1.5 | 1.1 s |
-| [WiCAN Pro](https://github.com/meatpiHQ/wican-fw), Bluetooth LE | v2.3 | 1.0 s |
+| [WiCAN Pro](https://github.com/meatpiHQ/wican-fw) with firmware v6.0.0p-beta.19, Bluetooth LE | v2.3 | 1.0 s |
 
 The speed was measured on short drives, on a phone and on a tablet, with WLAN only on a phone. A low-cost adapter is enough for the app, but look at its [power consumption](#power-consumption).
 
@@ -56,7 +56,7 @@ Many adapters that are sold for iPhones only have Bluetooth LE. Some have both, 
 
 The app knows the services of common adapters and tries others by their properties.
 
-**WiCAN Pro:** according to the [WiCAN project](https://github.com/meatpiHQ/wican-fw), Bluetooth is off at first and has to be switched on in its settings. Newer firmware also wants a number of your own there, and pairs a new device only for a few minutes after you allowed it. After several wrong numbers it makes you wait. While Bluetooth LE is connected, its WLAN pauses. Pairing, "Test connection", the ECU scan and reading were tested with the app, reading also on short drives.
+**WiCAN Pro:** according to the [WiCAN project](https://github.com/meatpiHQ/wican-fw), Bluetooth is off at first and has to be switched on in its settings. Newer firmware also wants a number of your own there, and pairs a new device only for a few minutes after you allowed it. After several wrong numbers it makes you wait. While Bluetooth LE is connected, its WLAN pauses. Pairing, "Test connection", the ECU scan and reading were tested with the app and firmware v6.0.0p-beta.19, reading also on short drives.
 
 ## WLAN
 
