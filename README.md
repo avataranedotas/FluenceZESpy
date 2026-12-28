@@ -69,11 +69,9 @@ Many thanks to the authors of these projects.
 
 ## License
 
-The README of the original app, [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy), says:
+The app is released under the MIT License, see [LICENSE](LICENSE). The code and graphics of the original app, [FluenceZESpy](https://github.com/avataranedotas/FluenceZESpy), are used with the permission of their author, Alexandre Moleiro. The copyright notice of the original app is kept in the LICENSE file.
 
-> You are free to use the source code.
-
-The same applies to the changes in this fork. There is no other license text. The [disclaimer](#formal-disclaimer) below applies as well.
+The changes in this fork are under the same license. The [disclaimer](#formal-disclaimer) below applies as well.
 
 The libraries in the app are under the Apache License 2.0, see [third_party_licenses.txt](app/src/main/assets/third_party_licenses.txt). The file is also part of the APK.
 

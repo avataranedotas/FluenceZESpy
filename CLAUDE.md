@@ -89,7 +89,7 @@ Read as rarely as the value allows (`Cycle`): every request slows down the speed
 
 - For larger changes, a new layout or a new signal, open an [issue](https://github.com/TheSmartGerman/KangooZESpy/issues) first. For a layout, add a sketch or a picture.
 - Pull requests go to `develop`. Say what changed, how it was tested (simulation, replay or car) and what is not checked.
-- "You are free to use the source code", as with the original app. This also applies to what you contribute, see the [README](README.md#license).
+- The app is under the MIT License (see [LICENSE](LICENSE)). What you contribute is under the same license, see the [README](README.md#license).
 - Never operate the app while driving to test something.
 
 More: [Development](docs/development.md), [Signals](docs/signals-kangoo.md), [Help with testing](docs/testing.md)
