@@ -130,7 +130,7 @@ The sources marked X do not cover these. Bits count from the start of the frame,
 | 654 | Time to full charge | 32..41 | 1 min | 0 and > 900 = not charging, published | 34 | F Z |
 | 654 | Range | 42..51 | 1 km | 1023 | 33 | F Z |
 | 654 | Average consumption | 52..61 | /10 kWh/100 km | 1023, >= 900 | 35 | F Z |
-| 1FD | DC/DC converter load | 0..7 | /2.55 % | 255 | 85 | F Z |
+| 1FD | DC/DC converter load | 0..7 | /2.55 % | 255 | 85 | F |
 
 The app treats the CAN bus as active if it receives `1F8` or, failing that, `42E`.
 The car counts as charging while the time to full charge is between 1 and 900 minutes.
