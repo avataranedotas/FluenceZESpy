@@ -84,6 +84,10 @@ final class DiagnosticExport {
         if (visible == this) visible = null;
     }
 
+    void onNewFile() {
+        if (visible == this) showState();
+    }
+
     boolean isAll() {
         return all;
     }
@@ -193,7 +197,7 @@ final class DiagnosticExport {
                 //truncates an existing file
                 try (OutputStream output = context.getContentResolver().openOutputStream(place, "wt")) {
                     if (output == null) throw new IOException("No output");
-                    files.writeZip(output, info(), now -> MAIN.post(() -> {
+                    files.writeZip(output, info(context), now -> MAIN.post(() -> {
                         percent = now;
                         if (visible != null) visible.showState();
                     }));
@@ -237,7 +241,7 @@ final class DiagnosticExport {
                 if (old != null) for (File file : old) file.delete();
                 File zip = new File(directory, files.zipName());
                 try (OutputStream output = new FileOutputStream(zip)) {
-                    files.writeZip(output, info(), now -> { });
+                    files.writeZip(output, info(context), now -> { });
                 }
                 Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".files", zip);
                 activity.runOnUiThread(() -> chooseApp(uri, zip.getName()));
@@ -260,11 +264,13 @@ final class DiagnosticExport {
         activity.startActivity(Intent.createChooser(intent, null));
     }
 
-    private static String info() {
+    //context must be the application context
+    private static String info(Context context) {
         return "Kangoo ZE Spy " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ", "
                 + BuildConfig.BUILD_TYPE + ")\n"
                 + Build.MANUFACTURER + " " + Build.MODEL + "\n"
-                + "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n";
+                + "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
+                + DisplayInfo.describe(context) + "\n";
     }
 
     private static void toast(Context context, int text) {

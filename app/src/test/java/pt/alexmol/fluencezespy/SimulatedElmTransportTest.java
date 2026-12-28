@@ -52,6 +52,22 @@ public class SimulatedElmTransportTest {
     }
 
     @Test
+    public void answersTheRequestsForTheLog() throws IOException {
+        elm.connect();
+        send("ate0\r");
+        send("ats0\r");
+        for (KangooSignals.Request request : KangooSignals.LOGGED_ONLY) {
+            send("atcra" + request.ecu.responseId + "\r");
+            send("atsh" + request.ecu.requestId + "\r");
+            String answer = send("0" + request.data.length() / 2 + request.data + "\r");
+            //the first digits are the length, of a single or of the first of several frames
+            String expected = (request.data.startsWith("21") ? "61" : "62") + request.data.substring(2);
+            assertTrue(answer, answer.startsWith(expected, 2) || answer.startsWith(expected, 4));
+            if (request.minLength < 8) assertEquals(answer, request.minLength, Integer.parseInt(answer.substring(0, 2), 16));
+        }
+    }
+
+    @Test
     public void monitorsUntilTheNextCharacter() throws IOException {
         elm.connect();
         send("ate0\r");

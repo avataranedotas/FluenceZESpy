@@ -28,11 +28,10 @@ class RecordedDrive {
     private static final Pattern REQUEST = Pattern.compile("0[1-7]([0-9A-F]{2})+[1-9A-F]?");
     private static final Pattern FRAME = Pattern.compile("([0-9A-F]{2}){1,8}");
 
-    private static final KangooSignals.Request KICK_DOWN = KangooSignals.KICK_DOWN;
-
     //position in ms and answer, by request header and request or by the id of a broadcast frame
     private final Map<String, TreeMap<Long, String>> answers = new HashMap<>();
     private long duration = 0;
+    private final DriveTimeline timeline;
 
     //guarded by this
     private long position = 0;
@@ -44,6 +43,11 @@ class RecordedDrive {
     RecordedDrive(Reader log) throws IOException {
         read(log);
         if (answers.isEmpty()) throw new IOException("No recorded answers");
+        timeline = new DriveTimeline(answers, duration);
+    }
+
+    DriveTimeline timeline() {
+        return timeline;
     }
 
 
@@ -117,23 +121,6 @@ class RecordedDrive {
         if (all == null) return null;
         Map.Entry<Long, String> last = all.floorEntry(positionMillis());
         return last == null ? all.firstEntry().getValue() : last.getValue();
-    }
-
-    //the positions in ms at which a kick down begins
-    List<Long> kickDowns() {
-        final List<Long> result = new ArrayList<>();
-        TreeMap<Long, String> all = answers.get(KICK_DOWN.ecu.requestId.toUpperCase(Locale.US) + KICK_DOWN.data);
-        if (all == null) return result;
-        final int[] value = new int[1];
-        boolean before = false;
-        for (Map.Entry<Long, String> answer : all.entrySet()) {
-            value[0] = 0;
-            KICK_DOWN.decode(answer.getValue().replace("\r", ""), (event, newValue) -> value[0] = newValue);
-            boolean now = value[0] == 1;
-            if (now && !before) result.add(answer.getKey());
-            before = now;
-        }
-        return result;
     }
 
 

@@ -18,5 +18,10 @@
 
     <dimen name="altura_auxcons">57dp</dimen>
 
+    <!-- weights of the page Driving in portrait: more space for the pedals -->
+    <item name="driving_dashboard" type="dimen" format="float">0.65</item>
+    <item name="driving_flows" type="dimen" format="float">0.35</item>
+    <item name="driving_row" type="dimen" format="float">0.087</item>
+    <item name="driving_state" type="dimen" format="float">0.058</item>
 
 </resources>

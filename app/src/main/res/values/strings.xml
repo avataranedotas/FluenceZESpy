@@ -6,6 +6,12 @@
     <string name="title_section2">Driving</string>
     <string name="title_section1">General</string>
     <string name="title_section0">Battery</string>
+    <string name="title_section3">Journal</string>
+    <string name="journal_charges">Last 10 charges</string>
+    <string name="journal_drives">Consumption between charges [kWh]</string>
+    <string name="journal_refusals">Last 5 refused starts</string>
+    <string name="journal_refusals_note">The newest first. The car stores no date or odometer.</string>
+    <string name="journal_empty">No data yet</string>
     <string name="hello_world">Hello world!</string>
     <string name="menu_settings">     Settings   </string>
     <string name="title_activity_main">SwipeActivity</string>
@@ -28,6 +34,9 @@
     <string name="spinner_elm">Choose ELM327 Bluetooth Device</string>
     <string name="spinner_night">Night Mode</string>
     <string name="spinner_car">Vehicle Picture</string>
+    <string name="car_colour">Body Colour</string>
+    <string name="car_tint">Rear Window Tint</string>
+    <string name="car_tint_step">%1$d / %2$d</string>
     <string name="spinner_units">Consumption Units</string>
     <string name="no_bt_support">This device does not seem to have bluetooth support. Sorry&#8230;</string>
     <string name="pse_turnon_bt">Please turn on Bluetooth.</string>
@@ -46,8 +55,43 @@
     <string name="select_elm">Select ELM327 Bluetooth device</string>
     <string name="notification_channel_name">Running in background</string>
 
+    <string name="service_car">Service (car)</string>
+    <string name="service_own">My service date</string>
+    <string name="service_at_odometer">or at odometer</string>
+    <string name="inspection">Inspection</string>
+    <string name="cell_setting">Cell warnings</string>
+    <string name="cell_low_setting">Warn if a cell voltage is low</string>
+    <string name="cell_difference_setting">Warn if the cells differ</string>
+    <string name="cell_voice_setting">Voice output</string>
+    <string name="cell_voice_german">Deutsch</string>
+    <string name="cell_voice_english">English</string>
+    <string name="cell_voice_test">Test voice</string>
+    <string name="cell_voice_missing">This device has no voice for this language, there is a sound instead</string>
+    <string name="cell_note">Only while driving. The limits are a choice of the app, not of Renault.</string>
+    <string name="cell_warning_low">Low cell: %1$s (limit %2$s)</string>
+    <string name="cell_warning_difference">Cell difference: %1$s (limit %2$s)</string>
+    <string name="cell_warning_close">Hide the warning</string>
+    <string name="service_setting">Service and inspection dates</string>
+    <string name="service_not_set">not set</string>
+    <string name="service_clear">Delete this entry</string>
+    <string name="service_odometer_km">Service at odometer (km)</string>
+    <string name="service_odometer_miles">Service at odometer (miles)</string>
+    <string name="service_lead">Remind me</string>
+    <string-array name="service_lead_array">
+        <item>2 weeks or 500 km before</item>
+        <item>4 weeks or 1000 km before</item>
+        <item>8 weeks or 2000 km before</item>
+        <item>Never</item>
+    </string-array>
+    <string name="service_notify">Also notify while the app is closed</string>
+    <string name="service_notify_denied">Notifications are not allowed for this app</string>
+    <string name="service_channel_name">Service and inspection dates</string>
+    <string name="reminder_target">%1$s (%2$s)</string>
+    <string name="reminder_due">Due %1$s</string>
+
     <string name="connection_setting">ELM327 connection</string>
     <string name="connection_bluetooth">Bluetooth</string>
+    <string name="connection_ble">Bluetooth LE</string>
     <string name="connection_wlan">WLAN</string>
     <string name="wlan_host">IP address or name</string>
     <string name="wlan_port">Port</string>
@@ -55,7 +99,53 @@
     <string name="wlan_host_invalid">Not an IP address or name</string>
     <string name="wlan_port_invalid">1 to 65535</string>
     <string name="wlan_conn_lost">WLAN connection lost, trying again\u2026</string>
+    <string name="ble_conn_lost">Bluetooth LE connection lost, trying again\u2026</string>
+    <string name="ble_pairing_needed">The adapter needs to be paired. Please open the settings and use \"Test connection\".</string>
+    <string name="ble_none">No adapter chosen</string>
+    <string name="ble_tap_to_search">Tap to search</string>
+    <string name="ble_tap_to_change">Tap to choose another adapter</string>
+    <string name="ble_arrow" translatable="false">\u203A</string>
+    <string name="ble_hint">Adapters with Bluetooth LE do not have to be paired first. If yours asks for a number, it is in its manual or its settings.</string>
+    <string name="ble_permission_location">\u26A0 Android 11 and older only find Bluetooth LE devices if the location is allowed and switched on. The app does not use or store your location.</string>
+    <string name="ble_permission_nearby">\u26A0 The app needs the \"Nearby devices\" permission to find and connect the adapter.</string>
+    <string name="ble_location_off">\u26A0 The location is switched off. Android 11 and older only find Bluetooth LE devices while it is on. The app does not use or store your location.</string>
+    <string name="ble_location_title">Location permission needed</string>
+    <string name="ble_location_settings">Location settings</string>
+    <string name="ble_allow">Allow</string>
+    <string name="ble_search_title">Bluetooth LE adapter</string>
+    <string name="ble_search_again">Search again</string>
+    <string name="ble_search_failed">The search did not start. Wait half a minute and try again.</string>
+    <string name="ble_likely">PROBABLY OBD ADAPTERS</string>
+    <string name="ble_others">OTHER DEVICES</string>
+    <string name="ble_nothing_found">No adapter recognized. Does it have power, and is no other app or device connected to it?</string>
+    <plurals name="ble_hidden">
+        <item quantity="one">%d device without a name is not shown</item>
+        <item quantity="other">%d devices without a name are not shown</item>
+    </plurals>
+    <string name="ble_no_name">Without a name</string>
+    <string name="ble_paired">paired</string>
+    <string name="ble_signal_strong">strong signal</string>
+    <string name="ble_signal_medium">medium signal</string>
+    <string name="ble_signal_weak">weak signal</string>
+    <string name="connection_not_paired">\u26A0 Not paired. Open the pairing on the adapter if it has such a function, then test again and enter its number. If it was paired before, remove it from the Bluetooth settings of Android first.</string>
     <string name="connection_test">Test connection</string>
+    <string name="scan_button">Scan ECUs</string>
+    <string name="scan_running">Asking ECU %1$d of %2$d\u2026</string>
+    <string name="scan_reading">Reading all values once\u2026</string>
+    <string name="scan_ok">\u2713 %1$d of %2$d ECUs answered</string>
+    <string name="scan_nothing">\u26A0 No ECU answered. Is the key on?</string>
+    <string name="scan_aborted">\u26A0 The connection was lost during the scan</string>
+    <string name="scan_answered">answered</string>
+    <string name="scan_refused">refused</string>
+    <string name="scan_no_answer">no answer</string>
+    <string name="scan_not_possible">not possible</string>
+    <string name="scan_broadcast">Broadcast</string>
+    <string name="scan_frames">Frames</string>
+    <string name="scan_ids">%1$d different IDs</string>
+    <string name="scan_values">Values</string>
+    <string name="scan_requests">for the pages</string>
+    <string name="scan_read">%1$d of %2$d read</string>
+    <string name="scan_silent">No answer</string>
     <string name="connection_testing">Connecting\u2026</string>
     <string name="connection_ok">\u2713 Connected to %1$s: %2$s, supported</string>
     <string name="connection_old_elm">\u26A0 Connected to %1$s: %2$s, but v1.4 or newer is needed</string>
@@ -66,6 +156,18 @@
     <string name="traffic_log_setting">Diagnostic data: write the traffic with the ELM327 to files on this device</string>
     <string name="project_page"><u>Project page on GitHub</u></string>
     <string name="project_page_url" translatable="false">https://github.com/TheSmartGerman/KangooZESpy</string>
+    <string name="app_version">Version %1$s%2$s</string>
+    <string name="update_at_start">Check for new versions at start</string>
+    <string name="update_pre_releases">Include alpha and beta versions</string>
+    <string name="update_check_now">Check now</string>
+    <string name="update_running_short">…</string>
+    <string name="update_available">Version %1$s is available</string>
+    <string name="update_open">You have %1$s. Open the download page</string>
+    <string name="update_none">" · up to date"</string>
+    <string name="update_running">" · checking…"</string>
+    <string name="update_no_internet">" · not checked, no internet"</string>
+    <string name="update_no_answer">" · not checked, no answer from GitHub"</string>
+    <string name="action_settings_update">Settings, new version available</string>
     <string name="project_page_no_app">No app found to open the web page</string>
     <string name="diagnostic_files_setting">Save or share diagnostic files</string>
     <string name="diagnostic_files_none">No files yet</string>
@@ -87,6 +189,9 @@
     <string name="tap_info">Tap Info</string>
     <string name="eco_badge">ECO</string>
     <string name="kickdown_badge">KICK</string>
+    <string name="pedal_brake">BRAKE</string>
+    <string name="pedal_coasting">COAST</string>
+    <string name="pedal_accelerator">ACCEL</string>
     <string name="simulation_label">SIMULATION - no real data</string>
     <string name="simulation_synthetic">Synthetic data</string>
     <string name="replay_drive">Recorded drive</string>
@@ -94,10 +199,12 @@
     <string name="replay_label">REPLAY not live, %1$s</string>
     <string name="replay_other_file">Other file\u2026</string>
     <string name="replay_minutes">%1$s min</string>
-    <plurals name="replay_kickdowns">
-        <item quantity="one">%d kickdown</item>
-        <item quantity="other">%d kickdowns</item>
-    </plurals>
+    <string name="replay_eco">Eco</string>
+    <string name="replay_kickdown">Kickdown</string>
+    <string name="replay_low_beam">Low beam</string>
+    <string name="replay_high_beam">High beam</string>
+    <string name="replay_cruise_control">Cruise control</string>
+    <string name="replay_speed_limiter">Speed limiter</string>
     <string name="replay_none">No recorded drives on this device</string>
     <string name="replay_unreadable">No recorded drive in this file</string>
     <string name="replay_loading">Loading\u2026</string>

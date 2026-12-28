@@ -41,6 +41,11 @@ final class KangooValues {
     private static final int MAX_DISTANCE = 1000000;            //km
     private static final double MAX_SPEED = 200.0;              //km/h
 
+    //Limits of isCoasting(), a choice of this app. In a recorded drive the motor power crossed zero at about 5 to 10 %
+    //of the accelerator, without a pedal the car regenerates.
+    private static final double MIN_COASTING_SPEED = 5.0;       //km/h
+    private static final double MAX_COASTING_POWER = 1.0;       //kW, in both directions
+
     //units of the consumption, the positions in R.array.units_array
     static final int KWH_PER_100_KM = 0;
     static final int KWH_PER_100_MILES = 1;
@@ -68,6 +73,12 @@ final class KangooValues {
     //the raw value multiplied by the factor
     private double scaled(int index, double factor) {
         return raw[index] == UNKNOWN ? Double.NaN : raw[index] * factor;
+    }
+
+    //A temperature in degC + 40. The EVC once answered 0 for the external one right after the key was
+    //switched, which would be -40 degC. It probably had no value yet.
+    private double withOffset(int index) {
+        return raw[index] == 0 ? Double.NaN : scaled(index, 1.0) - 40.0;
     }
 
     private static double within(double value, double min, double max) {
@@ -229,9 +240,11 @@ final class KangooValues {
         return scaled(index, 0.01);
     }
 
-    //battery swaps, 16383 stands for none
+    //battery swaps, 16383 stands for none. The counter is 1 with the first battery (D20).
     String quickDrops() {
-        return raw[Index.QUICK_DROPS] == 16383 ? "0" : count(Index.QUICK_DROPS);
+        int count = raw[Index.QUICK_DROPS];
+        if (count == UNKNOWN) return NO_VALUE;
+        return count == 16383 ? "0" : String.valueOf(Math.max(0, count - 1));
     }
 
     double batteryTemperature() {
@@ -340,7 +353,7 @@ final class KangooValues {
     }
 
     double heatWaterTemperature() {
-        return temperature(scaled(Index.HEAT_WATER_TEMPERATURE, 1.0) - 40.0);
+        return temperature(withOffset(Index.HEAT_WATER_TEMPERATURE));
     }
 
     //kW, everything but the motor
@@ -349,13 +362,27 @@ final class KangooValues {
     }
 
     double externalTemperature() {
-        return temperature(scaled(Index.EXTERNAL_TEMPERATURE, 1.0) - 40.0);
+        return temperature(withOffset(Index.EXTERNAL_TEMPERATURE));
     }
 
 
     //****************************************************************************************
     // Driving
     //****************************************************************************************
+
+    //What the car reports until the next service. The highest number is taken as "no value".
+    //It is not known whether 0 months means "due" or "not known", see D16.
+    String service(boolean miles) {
+        double km = within(scaled(Index.SERVICE_DISTANCE, 1.0), 0.0, 0xFFFE);
+        double months = within(scaled(Index.SERVICE_MONTHS, 1.0), 0.0, 0xFE);
+        if (!isKnown(km) && !isKnown(months)) return NO_VALUE;
+        return ServiceDates.distance(km, miles) + " / " + text(months, 0, months == 1.0 ? " month" : " months");
+    }
+
+    //the raw value, false if it is unknown or not plausible
+    static boolean isMoving(int speed) {
+        return speed > 0 && speed <= MAX_SPEED * 100.0;
+    }
 
     //km/h
     double speed() {
@@ -385,9 +412,15 @@ final class KangooValues {
         return driveTemperature(scaled(Index.STATOR_TEMPERATURE, 1.0 / 64.0));
     }
 
-    //km, of the vehicle
+    //km, as the dashboard shows it
     double odometer() {
         double km = scaled(Index.ODOMETER, 1.0);
+        return km > 0.0 && km < MAX_DISTANCE ? km : Double.NaN;
+    }
+
+    //km, the counter of the EVC
+    double evcOdometer() {
+        double km = scaled(Index.EVC_ODOMETER, 1.0);
         return km > 0.0 && km < MAX_DISTANCE ? km : Double.NaN;
     }
 
@@ -418,6 +451,33 @@ final class KangooValues {
     //the accelerator pedal is pressed beyond the resistance at its end
     boolean isKickDown() {
         return isKeyOn() && raw[Index.KICK_DOWN] == 1;
+    }
+
+    //%, 100 = pressed to the end, also during a kick down
+    double accelerator() {
+        return isKeyOn() ? within(scaled(Index.ACCELERATOR, 0.1), 0.0, 100.0) : Double.NaN;
+    }
+
+    enum Brake { UNKNOWN, RELEASED, PRESSED }
+
+    //The car only tells whether the pedal is pressed, not how far. 2 = pressed, 4 = confirmed.
+    Brake brake() {
+        if (!isKeyOn()) return Brake.UNKNOWN;
+        switch (raw[Index.BRAKE_PEDAL]) {
+            case 1:
+                return Brake.RELEASED;
+            case 2:
+            case 4:
+                return Brake.PRESSED;
+            default:
+                return Brake.UNKNOWN;
+        }
+    }
+
+    //the car rolls, and the motor neither drives nor regenerates. An unknown value counts as no.
+    boolean isCoasting() {
+        return isKeyOn() && brake() != Brake.PRESSED && speed() >= MIN_COASTING_SPEED
+                && Math.abs(tractionPower()) <= MAX_COASTING_POWER;
     }
 
     enum Cruise { OFF, ACTIVE, WAITING, FAILURE }
@@ -466,7 +526,12 @@ final class KangooValues {
     //why the car does not get ready to drive, empty if there is no reason
     String startRefusal() {
         if (!isKeyOn() || isInverterOn()) return "";
-        switch (raw[Index.START_REFUSAL]) {
+        return refusalText(raw[Index.START_REFUSAL]);
+    }
+
+    //empty if there is none, also for the entries of the journal
+    static String refusalText(int reason) {
+        switch (reason) {
             case 1:
                 return "charging cable plugged in";
             case 2:
@@ -505,6 +570,11 @@ final class KangooValues {
     //km/h
     double averageSpeed() {
         return scaled(Index.AVERAGE_SPEED, 0.1);
+    }
+
+    //km that the counter of the EVC is ahead of the dashboard, 0 as long as it is unknown
+    int odometerOffset() {
+        return raw[Index.ODOMETER_OFFSET] == UNKNOWN ? 0 : raw[Index.ODOMETER_OFFSET];
     }
 
     //ms since 1970, 0 if it is unknown when the trip was reset

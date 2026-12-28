@@ -8,13 +8,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
 import android.os.SystemClock;
-import android.util.Log;
 import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
@@ -23,9 +21,12 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -137,9 +138,11 @@ class BTELMAsyncTask implements MyBus.Listener {
     private File replayFile = null;
     //ELM327 over WLAN instead of Bluetooth
     boolean wlan = false;
+    //ELM327 over Bluetooth LE
+    boolean ble = false;
 
     //one file for all connections of this task, null if there is none
-    private volatile ElmTrafficLog trafficLog = null;
+    volatile ElmTrafficLog trafficLog = null;
 
     private ToastHandler mToastHandler = null;
 
@@ -163,7 +166,7 @@ class BTELMAsyncTask implements MyBus.Listener {
 
     private static volatile boolean PAUSAMAIN = false;
 
-    private static boolean backGroundMode = false;
+    static boolean backGroundMode = false;
     private static boolean debugMode = false;
     private static volatile boolean hsm = false;
 
@@ -191,10 +194,44 @@ class BTELMAsyncTask implements MyBus.Listener {
 
     //when the speed was last asked for, System.nanoTime()
     private long speedReadAt = System.nanoTime();
+    //for the values that are only read for the log
+    private final Set<KangooSignals.Request> readOnce = new HashSet<KangooSignals.Request>();
+    private final Set<KangooSignals.Ecu> silentEcus = EnumSet.noneOf(KangooSignals.Ecu.class);
     private boolean currentIsDue = false;
+    private int minutes = 0;
+    //the first pass that reads everything is over, see KangooSignals.Request.postponed
+    private boolean firstPassDone = false;
+    //left out in the first pass and not sent yet, or without an answer that would else be missing for ten minutes
+    private final Set<KangooSignals.Request> postponed = new HashSet<KangooSignals.Request>();
+    //a car that never answers one of the lists must not be asked all the time
+    private int journalFailures = 0;
+    private static final int MAX_JOURNAL_FAILURES = 3;
+
+    //A car may send neither of the two frames that show that it is awake. Then its ECUs are asked. This
+    //worked at one car, but it is not checked whether such a car still falls asleep, so only in debug builds.
+    boolean askSilentCar = BuildConfig.DEBUG;
+    //this car sends them, so without them it sleeps
+    private boolean busFramesSeen = false;
+    //only the ECUs show that the car is awake
+    private boolean aliveByEcus = false;
+    //then all values are due
+    private boolean readAll = false;
+    //frames that this car does not send, tried again once a minute
+    private final Set<KangooSignals.Frame> silentFrames = new HashSet<KangooSignals.Frame>();
+    private long ecuAnsweredAt = 0;
+    private long nextProbeAt = 0;
+    private int failedProbes = 0;
+    private static final long SECOND = 1000000000L;
+    private static final int QUICK_PROBES = 5;
 
     //as told by the last frame 654
     private boolean charging = false;
+
+    //An adapter can lose its settings during a connection, seen once with a WiCAN Pro. Its frames then come in
+    //another format, so it is set up again.
+    private int foreignLines = 0;           //in a row, a single one may be damaged
+    private boolean settingUpAgain = false;
+    private long nextSetUpAt = System.nanoTime();
 
     private final KangooSignals.Publisher publisher = new KangooSignals.Publisher() {
         @Override
@@ -226,7 +263,9 @@ class BTELMAsyncTask implements MyBus.Listener {
         debugMode = settings.getBoolean("debugmodeon", false);
         simulation = ElmSimulation.isEnabled(mContext);
         replayFile = ElmSimulation.replayFile(mContext);
-        wlan = !simulation && ElmConnection.isWlan(mContext);
+        ElmConnection connection = ElmConnection.load(mContext);
+        wlan = !simulation && connection.wlan;
+        ble = !simulation && connection.ble;
 
 
         // Iniciar um listener para verificar se há mudanças no estado do bluetooth
@@ -239,7 +278,7 @@ class BTELMAsyncTask implements MyBus.Listener {
         //outro listener para ver se é perdida a ligação
         // register for bluetooth disconnection
         IntentFilter intentFilter = new IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED);
-        if (!simulation && !wlan) ContextCompat.registerReceiver(mContext, mReceiver4, intentFilter, ContextCompat.RECEIVER_EXPORTED);
+        if (!simulation && !wlan && !ble) ContextCompat.registerReceiver(mContext, mReceiver4, intentFilter, ContextCompat.RECEIVER_EXPORTED);
 
         if (debugMode) tostax("Ligados listeners");
 
@@ -291,10 +330,10 @@ class BTELMAsyncTask implements MyBus.Listener {
 
 
             //se cair a ligação bluetooth por perda de sinal (ou outra) volta ao passo 11
-            //with WLAN only the transport notices the loss
-            if (passo >= 20 && wlan && BTSOCKET2 && !mmSocket2.isConnected()) {
+            //with WLAN and Bluetooth LE only the transport notices the loss
+            if (passo >= 20 && isPacketLink() && BTSOCKET2 && !mmSocket2.isConnected()) {
                 BTSOCKET2 = false;
-                if (!PAUSAMAIN) tostax(mContext.getString(R.string.wlan_conn_lost));
+                if (!PAUSAMAIN) tostax(mContext.getString(ble ? R.string.ble_conn_lost : R.string.wlan_conn_lost));
             }
 
             if (passo >= 20 && !BTSOCKET2) {
@@ -391,7 +430,8 @@ class BTELMAsyncTask implements MyBus.Listener {
 
                 //carrega preferências
                 SharedPreferences settings = mContext.getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
-                bluetoothDeviceAddress2 = settings.getString("deviceAddress", null);
+                bluetoothDeviceAddress2 = ble ? ElmConnection.load(mContext).bleAddress
+                        : settings.getString("deviceAddress", null);
 
                 //verifica se foi escolhido dispositivo remoto
                 if (bluetoothDeviceAddress2 == null) {
@@ -481,6 +521,12 @@ class BTELMAsyncTask implements MyBus.Listener {
                 }
                 catch (IOException e) {
                     connecting = false;
+                    //the user has to do something first
+                    if (e instanceof BlePairingException) {
+                        BTSOCKET2 = false;
+                        tostalongax(mContext.getString(R.string.ble_pairing_needed));
+                        return null;
+                    }
                     if(!PAUSAMAIN) tostax("Trying to connect to remote device, wait...");
                     BTSOCKET2 = false;
 
@@ -580,10 +626,18 @@ class BTELMAsyncTask implements MyBus.Listener {
                 //espera pelo socket ligado e ready to rw
                 if (mmSocket2 != null) {
                     if (mmSocket2.isConnected() && READYtoRW2) {
+                        boolean again = settingUpAgain;
+                        settingUpAgain = false;
+                        foreignLines = 0;
                         forgetElmSettings();
                         answerLines.clear();
                         lineCountFailures = 0;
                         commonFilterFailures = 0;
+                        aliveByEcus = false;
+                        readAll = false;
+                        silentFrames.clear();
+                        nextProbeAt = System.nanoTime();
+                        failedProbes = 0;
                         //começa a inicialização
                         //enviar caracter 00 de forma a para eventual atma em curso
                         write0();
@@ -611,6 +665,10 @@ class BTELMAsyncTask implements MyBus.Listener {
                         }
                         //se resposta (continuar) nula avisa
                         if (resposta.trim().equals("")) {
+                            if (again) {
+                                BTSOCKET2 = false;  //connects again
+                                continue;
+                            }
                             tostax("No response, check ELM327");
 
                             return null;
@@ -706,11 +764,14 @@ class BTELMAsyncTask implements MyBus.Listener {
                         if (contagem == 9) {
                             flowControlHeader = "79B";
                             passo = 21;
-                            tostax("Connected to ELM327");
+                            if (!again) tostax("Connected to ELM327");
                             ELMREADY2 = 1;
                             publishProgress(1,1); //actualizar icone para amarelo
 
 
+                        } else if (again) {
+                            BTSOCKET2 = false;      //connects again
+                            continue;
                         } else {
                             tostalongax("Incompatible ELM327, only " + contagem + "/9 tests passed.");
                             tostalongax(mContext.getString(R.string.click_retry));
@@ -731,13 +792,23 @@ class BTELMAsyncTask implements MyBus.Listener {
                 publishProgress(0,21);
                 if (isReady()) readBroadcastFrames(dueCycles(ciclo1s, ciclo5s, ciclo10s, ciclo1m));
                 passo = 22;
+                if (foreignLines >= 2 && System.nanoTime() - nextSetUpAt >= 0) {
+                    if (trafficLog != null) trafficLog.note("the adapter lost its settings, set up again");
+                    nextSetUpAt = System.nanoTime() + 10 * SECOND;
+                    settingUpAgain = true;
+                    passo = 20;
+                }
             }
 
 
             //step 22: diagnostic requests, only if the CAN bus is active
             if (passo == 22) {
                 publishProgress(0, 22);
-                if (isReady() && ELMREADY2 == 2) sendRequests(dueCycles(ciclo1s, ciclo5s, ciclo10s, ciclo1m));
+                if (isReady() && ELMREADY2 == 2) {
+                    sendRequests(readAll ? dueCycles(true, true, true, true)
+                            : dueCycles(ciclo1s, ciclo5s, ciclo10s, ciclo1m));
+                    readAll = false;
+                }
                 passo = 23;
             }
 
@@ -815,25 +886,12 @@ class BTELMAsyncTask implements MyBus.Listener {
             passoanterior = passo;
 
             //verificação de pausa
-            if (PAUSAMAIN && passo!=3) detectapausa++;
+            //In the background the app goes on reading as long as the car is awake, the cell warning needs that.
+            if (PAUSAMAIN && passo!=3 && !(backGroundMode && ELMREADY2 == 2)) detectapausa++;
             else detectapausa = 0;
             //quando detecta pausa pode ter 2 comportamentos
             //se background mode ligado então espera mais tempo
-            if (detectapausa>50 && backGroundMode) {
-                //liberta recursos CPU
-
-                try { if (wakeLock.isHeld()) wakeLock.release(); }
-                catch (Exception x) { if (debugMode) tostax("exception wakelock.release:"+x); }
-                //espera
-
-                for (int i=0; i<500 && !isCancelled();i++ ){
-                    SystemClock.sleep(10L);
-                }
-
-                //pede recursos CPU
-                try { wakeLock.acquire(); }
-                catch (Exception y) { if (debugMode) tostax("exception wakelock.aquire:"+y); }
-            }
+            if (detectapausa > passesBeforePause() && backGroundMode) pauseInBackground();
             //se background mode desligado então cancela a tarefa
             if (detectapausa>20 && !backGroundMode) return null;
 
@@ -844,6 +902,25 @@ class BTELMAsyncTask implements MyBus.Listener {
 
         if (debugMode) tostax("BTELM task finishing");
         return null;
+    }
+
+
+    int passesBeforePause() {
+        return 50;
+    }
+
+    //Lets the CPU sleep for about 5 s, or until the app is opened again. Not in steps of 10 ms: such a pause
+    //once took 16 s, probably because Android stretches short waits in the background.
+    void pauseInBackground() {
+        try { if (wakeLock.isHeld()) wakeLock.release(); }
+        catch (Exception x) { if (debugMode) tostax("exception wakelock.release:"+x); }
+
+        for (int i = 0; i < 50 && PAUSAMAIN && !isCancelled(); i++) {
+            SystemClock.sleep(100L);
+        }
+
+        try { wakeLock.acquire(); }
+        catch (Exception y) { if (debugMode) tostax("exception wakelock.aquire:"+y); }
     }
 
 
@@ -868,10 +945,33 @@ class BTELMAsyncTask implements MyBus.Listener {
     private void readBroadcastFrames(Set<KangooSignals.Cycle> due) {
 
         //without 1F8 the bus is still active if there is 42E, e.g. while charging
-        boolean active = readFrame(KangooSignals.MOTOR);
+        boolean active = false;
         boolean chargerRead = false;
-        if (!active) {
-            active = readFrame(KangooSignals.CHARGER);
+        //waiting for frames that do not come would slow down the speed
+        if (!aliveByEcus || due.contains(KangooSignals.Cycle.TEN_SECONDS)) {
+            active = readFrame(KangooSignals.MOTOR);
+            if (!active) {
+                active = readFrame(KangooSignals.CHARGER);
+                chargerRead = true;
+            }
+        }
+        if (active) {
+            //The car may have slept until now. Its first pass reads everything, whatever is due.
+            if (!busFramesSeen && !aliveByEcus) {
+                readAll = true;
+                due = dueCycles(true, true, true, true);
+            }
+            busFramesSeen = true;
+            aliveByEcus = false;
+        }
+        else if (askSilentCar && !busFramesSeen) {
+            boolean wasAlive = aliveByEcus;
+            aliveByEcus = ecusAreAwake(due.contains(KangooSignals.Cycle.TEN_SECONDS));
+            if (aliveByEcus && !wasAlive) {
+                readAll = true;
+                due = dueCycles(true, true, true, true);
+            }
+            active = aliveByEcus;
             chargerRead = true;
         }
 
@@ -889,18 +989,76 @@ class BTELMAsyncTask implements MyBus.Listener {
             if (frame == KangooSignals.CHARGER && chargerRead) continue;
             //the high speed mode leaves out all that is not needed for the power
             if (hsm && frame != KangooSignals.ENERGY) continue;
+            if (aliveByEcus && silentFrames.contains(frame) && !due.contains(KangooSignals.Cycle.MINUTE)) continue;
             refreshSpeed();
-            readFrame(frame);
+            if (readFrame(frame)) silentFrames.remove(frame);
+            else silentFrames.add(frame);
         }
+    }
+
+    //Only asks if there is anything on the bus, otherwise the requests could wake up a sleeping car or keep
+    //it awake.
+    private boolean ecusAreAwake(boolean listenAgain) {
+        long now = System.nanoTime();
+        if (aliveByEcus) return now - ecuAnsweredAt < 5 * SECOND && (!listenAgain || hearsAnyFrame());
+        if (now - nextProbeAt < 0) return false;
+        nextProbeAt = now + (failedProbes < QUICK_PROBES ? 2 : 30) * SECOND;
+        if (!hearsAnyFrame()) return false;
+        if (send(KangooSignals.SPEED) || send(KangooSignals.BATTERY_MAIN) || send(KangooSignals.POWER_TRAIN_CURRENT)) {
+            failedProbes = 0;
+            if (trafficLog != null) trafficLog.note("the ECUs answer, but there is neither 1F8 nor 42E");
+            return true;
+        }
+        failedProbes++;
+        return false;
+    }
+
+    //whether there is any traffic, whatever its id
+    private boolean hearsAnyFrame() {
+        drain();
+        receiveFilter = null;
+        if (!setElm("atcm000", 200) || !setElm("atcf000", 200)) return false;
+        write("atma\r");
+        String line = esperalinha(isPacketLink() ? 600 : 200).replace("§", "");
+        write0();
+        //also ends with a prompt if the buffer of the ELM327 was full
+        readUntilPrompt(500L, 1500L);
+        flushbytes(20);
+        checkFormat("", line);
+        return line.matches("([0-9A-F]{2}){1,8}");
     }
 
     //returns whether the frame was received
     private boolean readFrame(KangooSignals.Frame frame) {
         String line = getfreeframe(frame.id, 200, frame.periodMillis, frame.minBytes * 2);
+        if (line == null || !checkFormat(frame.id, line)) return false;
         //the line may also be a message of the ELM327
-        if (line == null || processalinha(line, 0, 0, false) == Long.MAX_VALUE) return false;
+        if (processalinha(line, 0, 0, false) == Long.MAX_VALUE) return false;
         publishFrame(frame, line);
         return true;
+    }
+
+    //returns false and counts the line if it shows that the adapter lost its settings
+    private boolean checkFormat(String id, String line) {
+        if (isForeignFormat(id, line)) {
+            foreignLines++;
+            return false;
+        }
+        if (!line.isEmpty()) foreignLines = 0;
+        return true;
+    }
+
+    /**
+     * Whether a line of the monitor mode does not fit the settings ate0, ats0 and ath0: it has spaces, starts
+     * with the id of the frame, or is the echo of the command.
+     *
+     * @param id id of the expected frame, empty if it may be any
+     */
+    static boolean isForeignFormat(String id, String line) {
+        if (line.equalsIgnoreCase("atma")) return true;
+        if (line.matches("([0-9A-F]{3}|[0-9A-F]{2})( [0-9A-F]{2}){1,8} ?")) return true;
+        //without spaces a frame has an even number of digits, with the id an odd one
+        return line.startsWith(id) && line.matches("[0-9A-F]{3}([0-9A-F]{2}){1,8}");
     }
 
     void publishFrame(KangooSignals.Frame frame, String line) {
@@ -918,42 +1076,120 @@ class BTELMAsyncTask implements MyBus.Listener {
     }
 
     private void sendRequests(Set<KangooSignals.Cycle> due) {
+        //not counted in the high speed mode, which leaves them out
+        if (due.contains(KangooSignals.Cycle.MINUTE) && !hsm && minutes++ % 10 == 0) {
+            due.add(KangooSignals.Cycle.TEN_MINUTES);
+            journalFailures = 0;
+        }
+
+        boolean firstPass = !firstPassDone && !hsm && due.contains(KangooSignals.Cycle.MINUTE);
+        if (firstPass) firstPassDone = true;
+
+        if (due.contains(KangooSignals.Cycle.MINUTE)) silentEcus.clear();
         for (KangooSignals.Request request : KangooSignals.REQUESTS) {
             if (isCancelled() || !isReady()) return;
-            if (!due.contains(request.cycle)) continue;
-            //the high speed mode only reads the fast values, and the battery while charging
-            if (hsm && request.cycle != KangooSignals.Cycle.ALWAYS
+            boolean watched = hsm && request == KangooSignals.CELL_LIMITS
+                    && CellAlarm.isWanted(due.contains(KangooSignals.Cycle.SECOND),
+                            due.contains(KangooSignals.Cycle.FIVE_SECONDS));
+            if (!due.contains(request.cycle) && !watched && !postponed.contains(request)) continue;
+            if (firstPass && request.postponed) {
+                postponed.add(request);
+                continue;
+            }
+            if (request.isJournal()) {
+                if (!hsm && request == KangooSignals.JOURNAL.get(0)) readJournal();
+                continue;
+            }
+            if (silentEcus.contains(request.ecu)) {
+                if (request.cycle == KangooSignals.Cycle.TEN_MINUTES) postponed.add(request);
+                continue;
+            }
+            //the high speed mode only reads the fast values, the battery while charging, and the cells if the user
+            //wants to be warned
+            if (hsm && !watched && request.cycle != KangooSignals.Cycle.ALWAYS
                     && !(charging && request == KangooSignals.BATTERY_MAIN)) continue;
 
             if (request.cycle != KangooSignals.Cycle.ALWAYS) refreshSpeed();
-            send(request);
+            postponed.remove(request);
+            sendUnlessSilent(request);
+            if (silentEcus.contains(request.ecu) && request.cycle == KangooSignals.Cycle.TEN_MINUTES) {
+                postponed.add(request);
+            }
         }
 
         //without a log nobody would see the answers
         if (trafficLog == null || hsm) return;
+        boolean onceIsDue = true;
         for (KangooSignals.Request request : KangooSignals.LOGGED_ONLY) {
             if (isCancelled() || !isReady()) return;
-            if (!due.contains(request.cycle)) continue;
+            if (request.cycle == KangooSignals.Cycle.ONCE) {
+                //one per pass, so that they do not hold up the others
+                if (!onceIsDue || !readOnce.add(request)) continue;
+                onceIsDue = false;
+            }
+            else if (!due.contains(request.cycle)) continue;
+            if (silentEcus.contains(request.ecu)) continue;
             refreshSpeed();
-            send(request);
+            sendUnlessSilent(request);
         }
     }
 
-    private void send(KangooSignals.Request request) {
+    //Publishes the lists only if all of them were read in one go. With a new charge every entry moves by one, so a
+    //list from before would no longer fit. A list that the car refuses stays unknown.
+    private void readJournal() {
+        final List<int[]> values = new ArrayList<int[]>();
+        postponed.addAll(KangooSignals.JOURNAL);
+        for (KangooSignals.Request request : KangooSignals.JOURNAL) {
+            if (isCancelled() || !isReady() || hsm) return;
+            refreshSpeed();
+            for (KangooSignals.Signal signal : request.signals) {
+                values.add(new int[]{signal.event, KangooValues.UNKNOWN});
+            }
+            if (!send(request, (event, value) -> values.add(new int[]{event, value}))) {
+                //again in the next pass, or in ten minutes
+                if (++journalFailures >= MAX_JOURNAL_FAILURES) postponed.removeAll(KangooSignals.JOURNAL);
+                return;
+            }
+        }
+        postponed.removeAll(KangooSignals.JOURNAL);
+        for (int[] value : values) publisher.publish(value[0], value[1]);
+    }
+
+    //Waiting for each answer of an ECU that is silent would slow down the speed, so it is tried again after a minute.
+    //The three main ones are always asked.
+    private void sendUnlessSilent(KangooSignals.Request request) {
+        if (!send(request) && mayBeSilent(request.ecu)) silentEcus.add(request.ecu);
+    }
+
+    private static boolean mayBeSilent(KangooSignals.Ecu ecu) {
+        return ecu == KangooSignals.Ecu.BCM || ecu == KangooSignals.Ecu.TDB;
+    }
+
+    //returns whether the ECU answered, also if it refused the request
+    private boolean send(KangooSignals.Request request) {
+        return send(request, publisher);
+    }
+
+    private boolean send(KangooSignals.Request request, KangooSignals.Publisher publisher) {
         if (request == KangooSignals.SPEED) speedReadAt = System.nanoTime();
         String frames = getisoframe(request.ecu.requestId, request.ecu.responseId, request.data,
                 200, request.minFrames());
         request.decode(frames, publisher);
+        boolean answered = isAnswer(frames, request.data);
+        if (answered) ecuAnsweredAt = System.nanoTime();
+        return answered;
     }
 
     //Between the slower requests, so that the speed and the needle do not have to wait for all of them. The
-    //kickdown is just as short-lived and comes from the same ECU as the speed. The current needs a change of
+    //kickdown and the pedals are just as short-lived and come from the same ECU as the speed. The current needs a change of
     //the ECU and back, so it takes turns with the eco mode.
     private void refreshSpeed() {
         if (isCancelled() || !isReady()) return;
         if (System.nanoTime() - speedReadAt < speedIntervalMillis() * 1000000L) return;
         send(KangooSignals.SPEED);
         send(KangooSignals.KICK_DOWN);
+        send(KangooSignals.ACCELERATOR);
+        send(KangooSignals.BRAKE_PEDAL);
         currentIsDue = !currentIsDue;
         send(currentIsDue ? KangooSignals.ECO_MODE : KangooSignals.POWER_TRAIN_CURRENT);
         //otherwise the screen shows old values until the end of a long cycle, first those of the last connection
@@ -974,6 +1210,11 @@ class BTELMAsyncTask implements MyBus.Listener {
     }
 
 
+    //the answers come in packets, maybe with a delay in between, and there is no broadcast about a loss
+    private boolean isPacketLink() {
+        return wlan || ble;
+    }
+
     //one transport per connection attempt, not connected yet
     ElmTransport createTransport() throws IOException {
         //its traffic is already in a file
@@ -984,8 +1225,14 @@ class BTELMAsyncTask implements MyBus.Listener {
             ElmConnection connection = ElmConnection.load(mContext);
             transport = new WlanElmTransport(WlanElmTransport.findWlan(mContext), connection.host, connection.port);
         }
+        else if (ble) {
+            transport = new BleElmTransport(new GattBleLink(mContext, mBluetoothAdapter2, bluetoothDeviceAddress2, false));
+        }
         else transport = new BluetoothElmTransport(mBluetoothAdapter2.getRemoteDevice(bluetoothDeviceAddress2));
-        if (trafficLog == null && ElmTrafficLog.isEnabled(mContext)) startTrafficLog();
+        if (trafficLog == null && ElmTrafficLog.isEnabled(mContext)) {
+            trafficLog = ElmTrafficLog.start(mContext, simulation ? "SIMULATION" : wlan ? "WLAN"
+                    : ble ? "Bluetooth LE" : "Bluetooth");
+        }
         return trafficLog == null ? transport : new LoggingElmTransport(transport, trafficLog);
     }
 
@@ -998,23 +1245,6 @@ class BTELMAsyncTask implements MyBus.Listener {
             throw e;
         }
     }
-
-    private void startTrafficLog() {
-        try {
-            //null if the storage is not available
-            File directory = mContext.getExternalFilesDir(ElmTrafficLog.DIRECTORY);
-            if (directory == null) return;
-            ElmTrafficLog log = ElmTrafficLog.create(directory, simulation ? "simulation-" : "elm-");
-            log.note(mContext.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME
-                    + ", Android " + Build.VERSION.RELEASE + ", " + Build.MODEL
-                    + (simulation ? ", SIMULATION" : wlan ? ", WLAN" : ", Bluetooth"));
-            trafficLog = log;
-        }
-        catch (IOException e) {
-            Log.w("ElmTrafficLog", "No log", e);
-        }
-    }
-
 
     private void onProgressUpdate(int indice, int dado) {
 
@@ -1032,7 +1262,7 @@ class BTELMAsyncTask implements MyBus.Listener {
         // desactivar os listeners
         try {
             if (!simulation && !wlan) mContext.unregisterReceiver(mReceiver3);
-            if (!simulation && !wlan) mContext.unregisterReceiver(mReceiver4);
+            if (!simulation && !wlan && !ble) mContext.unregisterReceiver(mReceiver4);
             if (debugMode) tostax("Desligados listeners");
         }
         catch (Exception e) {
@@ -1076,7 +1306,7 @@ class BTELMAsyncTask implements MyBus.Listener {
         // desactivar os listeners
         try {
             if (!simulation && !wlan) mContext.unregisterReceiver(mReceiver3);
-            if (!simulation && !wlan) mContext.unregisterReceiver(mReceiver4);
+            if (!simulation && !wlan && !ble) mContext.unregisterReceiver(mReceiver4);
             if (debugMode) tostax("Desligados listeners");
         }
         catch (Exception e) {
@@ -1366,8 +1596,8 @@ class BTELMAsyncTask implements MyBus.Listener {
     //função esperatexto
     private boolean esperatexto (long timeout, String texto) {
 
-        //WLAN delays single answers by some 100 ms
-        if (wlan) timeout = Math.max(timeout, 1000L);
+        //WLAN delays single answers by some 100 ms, Bluetooth LE sends in intervals
+        if (isPacketLink()) timeout = Math.max(timeout, 1000L);
 
         boolean parar = false;
         String readBuffer = "";
@@ -1412,7 +1642,7 @@ class BTELMAsyncTask implements MyBus.Listener {
 
     //the answer to a reset, empty if there is none
     private String readVersion(long timeout) {
-        if (wlan) {
+        if (isPacketLink()) {
             //the lines may come with a delay in between
             String answer = readUntilPrompt(2000L, 4000L);
             return answer == null ? "" : answer;
@@ -1518,7 +1748,7 @@ class BTELMAsyncTask implements MyBus.Listener {
         resposta = esperalinha(period*2);
         //parar monitor
         write0();
-        if (wlan && !resposta.endsWith("§")) {
+        if (isPacketLink() && !resposta.endsWith("§")) {
             //the frame may still be on its way, it comes before "STOPPED"
             String rest = readUntilStopped();
             if (rest == null) return null;

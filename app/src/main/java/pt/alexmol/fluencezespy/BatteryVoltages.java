@@ -6,6 +6,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import androidx.appcompat.app.AppCompatActivity;
 import android.os.Bundle;
+import android.view.MotionEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.WindowManager;
@@ -65,6 +66,7 @@ public class BatteryVoltages extends AppCompatActivity implements MyBus.Listener
         else setContentView(R.layout.activity_battery_voltages);
         EdgeToEdgeHelper.apply(this);
 
+        cellWarningBar = new CellWarningBar(this);
         getSupportActionBar().setDisplayHomeAsUpEnabled(true);
 
         mBarChart = (BarChart) findViewById(R.id.chart);
@@ -75,6 +77,7 @@ public class BatteryVoltages extends AppCompatActivity implements MyBus.Listener
     }
 
     private boolean registered = false;
+    private CellWarningBar cellWarningBar;
 
 
     @Override
@@ -86,6 +89,7 @@ public class BatteryVoltages extends AppCompatActivity implements MyBus.Listener
         BTELMAsyncTask.setPausaMain(false);
 
         ElmSimulation.showLabel(this);
+        if (cellWarningBar != null) cellWarningBar.onResume();
 
 
 
@@ -101,9 +105,20 @@ public class BatteryVoltages extends AppCompatActivity implements MyBus.Listener
     }
 
 
+    //null if this version does not have it
+    private final SignalOriginTip originTip = SignalOriginTip.create(this);
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (originTip != null) originTip.onTouch(event);
+        return super.dispatchTouchEvent(event);
+    }
+
     @Override
     protected void onPause() {
         super.onPause();
+        if (cellWarningBar != null) cellWarningBar.onPause();
+        if (originTip != null) originTip.hide();
 
         //indica à asynctask que vai entrar em pausa
         BTELMAsyncTask.setPausaMain(true);

@@ -108,12 +108,14 @@ public class ElmService extends Service {
                 taskFinished();
             }
         });
+        CellAlarm.start(getApplicationContext());
         tarefa.start();
     }
 
     //the thread has ended, socket, receivers and wake lock are released
     private static void taskFinished() {
         tarefa = null;
+        CellAlarm.stop();
 
         //without instance the service was destroyed, a wanted start then follows in onStartCommand()
         if (instance == null) return;

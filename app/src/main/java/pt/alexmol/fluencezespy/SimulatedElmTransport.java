@@ -35,6 +35,9 @@ class SimulatedElmTransport implements ElmTransport {
     private String filter = "";         //receive filter, atcra
     private String header = "";         //request id, atsh
     private boolean monitoring = false; //atma
+    private boolean headers = false;    //ath1
+    private int frameCount = 0;         //without a filter all frames take turns
+    private static final String[] FRAME_IDS = {"1F8", "42E", "427", "654", "1FD"};
     private long nextFrameAt = 0;
 
     SimulatedElmTransport() {
@@ -108,9 +111,10 @@ class SimulatedElmTransport implements ElmTransport {
         long now = System.currentTimeMillis();
 
         if (monitoring && now >= nextFrameAt) {
-            nextFrameAt = now + FRAME_PERIOD;
-            String frame = broadcastFrame(filter);
-            if (frame != null) send(frame + "\r");
+            nextFrameAt = now + (filter.isEmpty() ? FRAME_PERIOD / 10 : FRAME_PERIOD);
+            String id = filter.isEmpty() ? FRAME_IDS[frameCount++ % FRAME_IDS.length] : filter;
+            String frame = broadcastFrame(id);
+            if (frame != null) send((headers ? id : "") + frame + "\r");
         }
         return now >= outputReadyAt ? output.size() : 0;
     }
@@ -171,6 +175,8 @@ class SimulatedElmTransport implements ElmTransport {
 
         if (cmd.equals("WS") || cmd.equals("Z")) {
             echo = true;
+            headers = false;
+            filter = "";
             return "\r\rELM327 v1.5\r\r>";
         }
         if (cmd.equals("MA")) {
@@ -179,10 +185,15 @@ class SimulatedElmTransport implements ElmTransport {
             return "";
         }
 
+        if (cmd.equals("RV")) return "14.2V\r\r>";
+
         if (cmd.equals("E0")) echo = false;
+        else if (cmd.equals("H0") || cmd.equals("H1")) headers = cmd.equals("H1");
+        else if (cmd.equals("CF000")) filter = "";
+        else if (cmd.equals("CF700")) filter = "7XX";
         else if (cmd.startsWith("CRA")) filter = cmd.substring(3);
         else if (cmd.startsWith("SH")) header = cmd.substring(2);
-        else if (!cmd.equals("S0") && !cmd.equals("SP6") && !cmd.equals("AT1") && !cmd.equals("CAF0")
+        else if (!cmd.equals("S0") && !cmd.equals("SP6") && !cmd.equals("SP7") && !cmd.startsWith("CP") && !cmd.startsWith("CM") && !cmd.equals("AT1") && !cmd.equals("CAF0")
                 && !cmd.startsWith("FCSH") && !cmd.startsWith("FCSD") && !cmd.equals("FCSM1")) {
             return "?\r\r>";
         }
@@ -200,11 +211,31 @@ class SimulatedElmTransport implements ElmTransport {
         if (!text.matches("0[1-7]([0-9A-F]{2}){1,7}")) return "?\r\r>";
         String request = text.substring(2);
 
-        String frames = responseFrames(header, request);
+        String frames = header.equals("7DF") ? functionalFrames(request) : withHeaders(responseFrames(header, request));
         if (frames == null) return "NO DATA\r\r>";
         int end = 0;
         for (int i = 0; i < lines && end < frames.length(); i++) end = frames.indexOf('\r', end) + 1;
         return frames.substring(0, end) + "\r>";
+    }
+
+    private String withHeaders(String frames) {
+        if (!headers || frames == null) return frames;
+        for (KangooSignals.Ecu ecu : KangooSignals.Ecu.values()) {
+            if (ecu.requestId.equals(header)) return frames.replaceAll("(?m)^(?=.)", ecu.responseId);
+        }
+        return frames;
+    }
+
+    //all ECUs answer to the functional address. In the car that was checked only the EVC did.
+    private String functionalFrames(String request) {
+        StringBuilder all = new StringBuilder();
+        for (KangooSignals.Ecu ecu : KangooSignals.Ecu.values()) {
+            header = ecu.requestId;
+            String frames = withHeaders(responseFrames(header, request));
+            if (frames != null) all.append(frames);
+        }
+        header = "7DF";
+        return all.length() == 0 ? null : all.toString();
     }
 
     //the CAN frames, each with a \r at its end. Null if there is no such ECU.
@@ -214,6 +245,9 @@ class SimulatedElmTransport implements ElmTransport {
         if (header.equals("79B") && passes("7BB")) response = batteryResponse(request);
         else if (header.equals("7E4") && passes("7EC")) response = vehicleResponse(request);
         else if (header.equals("75A") && passes("77E")) response = inverterResponse(request);
+        else if (header.equals("745") && passes("765")) response = bodyResponse(request);
+        else if (header.equals("74D") && passes("76D")) response = null;    //fuse and relay box, refuses all
+        else if (header.equals("743") && passes("763")) response = clusterResponse(request);
         else return null;
         return response == null ? refusalFrames(request) : isoFrames(response);
     }
@@ -307,6 +341,11 @@ class SimulatedElmTransport implements ElmTransport {
     private double power() {
         if (charging()) return -3.5;
         return Math.max(-25.0, 35.0 * Math.sin(cycleSeconds() * Math.PI / 20.0) + speed() * 0.16);
+    }
+
+    //while the regeneration is highest
+    private boolean braking() {
+        return !charging() && power() < -20.0;
     }
 
     private double packVoltage() {
@@ -501,10 +540,19 @@ class SimulatedElmTransport implements ElmTransport {
                 return new Response(request, 21).text(3, "SIMULATED00000001").bytes();
             case "22200E":      //key
                 return value(request, 1, charging() ? 0 : 1);
-            case "222006":      //total distance, km
-                return value(request, 3, 45678 + (long) distance());
-            case "22202E":      //accelerator pedal, 0.125 %
-                return value(request, 2, charging() ? 0 : Math.round(Math.max(0.0, power()) * 18.0));
+            case "222006":      //counter of the EVC, km, ahead of the odometer
+                return value(request, 3, 45720 + (long) distance());
+            case "22202E":      //accelerator pedal, 0.1 %
+                return value(request, 2, charging() ? 0 : Math.round(Math.min(1000.0, Math.max(0.0, power()) * 23.0)));
+            case "22200F":      //brake pedal: 1 = not pressed, 4 = confirmed pressed
+                return value(request, 1, braking() ? 4 : 1);
+            case "222025":      //its two switches: 1 = not pressed, 2 = pressed
+            case "222026":
+                return value(request, 1, braking() ? 2 : 1);
+            case "22222B":      //parking brake released
+                return value(request, 1, 0);
+            case "223464":      //brake pedal ratio, 0.01
+                return value(request, 1, 100);
             case "222C2C":      //kick down, while the power is highest
                 return value(request, 1, power() > 40.0 ? 1 : 0);
             case "223452":      //eco mode, in the second minute
@@ -520,6 +568,40 @@ class SimulatedElmTransport implements ElmTransport {
                 return value(request, 1, charging() ? 1 : 0);
             case "223375":      //the last five refusals, newest last: none, none, lever not in P, none, plug
                 return value(request, 5, 0x0000040001L);
+            //the last ten charges, the oldest first. The trip was reset before the sixth one.
+            case "2233D3":
+                return list(request, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1);
+            case "2233D4":      //counter of the EVC, km
+            case "223411":
+                return list(request, 3, 45451, 45495, 45507, 45546, 45592, 45619, 45619, 45671, 45689, 45720);
+            case "2233D5":      //end: failure, unplugged, power cut, unplugged
+                return list(request, 1, 0, 0, 3, 0, 1, 2, 0, 0, 1, 0);
+            case "2233D6":      //type: one quick charge
+                return list(request, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);
+            case "2233D7":      //SOC, 0.2 %
+                return list(request, 2, 485, 495, 290, 490, 410, 320, 485, 495, 355, 490);
+            case "223415":      //SOC, 0.02 %
+                return list(request, 2, 4850, 4950, 2900, 4900, 4100, 3200, 4850, 4950, 3550, 4900);
+            case "2233D8":      //battery temperature, degC + 40
+                return list(request, 1, 57, 56, 53, 55, 61, 49, 50, 52, 51, 54);
+            case "2233D9":      //duration, min
+                return list(request, 2, 178, 203, 3, 231, 24, 37, 186, 248, 95, 212);
+            case "223412":      //energy of the battery, inverter, heating and DC/DC converter, 0.01 kWh
+                return list(request, 2, 10000, 10750, 10990, 11670, 12480, 490, 490, 1430, 1790, 2380);
+            case "223413":
+                return list(request, 2, 8000, 8660, 8850, 9440, 10150, 400, 400, 1190, 1470, 1950);
+            case "223414":
+                return list(request, 2, 1000, 1050, 1090, 1140, 1200, 40, 40, 150, 220, 310);
+            case "223416":
+                return list(request, 2, 500, 570, 590, 650, 720, 50, 50, 130, 160, 210);
+            case "223045":      //motor speed, 10 rpm, 0 rpm is 32768
+                return value(request, 2, 32768 + motorSpeed());
+            case "223451":      //range, km
+                return value(request, 2, (long) (availableEnergy() / 0.16));
+            case "223459":      //mean consumption, 0.0000195313 kWh/km: 16 kWh/100 km
+                return value(request, 2, 8192);
+            case "223028":      //load of the DC/DC converter, 1/2.56 %
+                return value(request, 1, 60);
             case "222050":      //speed, 0.01 km/h
                 return value(request, 2, Math.round(speed() * 100.0));
             case "223307":      //heat water temperature
@@ -528,8 +610,11 @@ class SimulatedElmTransport implements ElmTransport {
                 return value(request, 1, 0);
             case "223347":      //heater power, 25 W
                 return value(request, 1, 48);
-            case "22336C":      //battery swaps
-                return value(request, 2, 0);
+            case "22336C":      //battery swaps, 1 with the first battery
+                return value(request, 2, 1);
+            case "22343D":      //the last ten of them: none
+            case "223449":
+                return list(request, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
             case "2233B1":      //external temperature
                 return value(request, 1, 18 + 40);
             case "2233DC":      //consumed energy, Wh: total and since the last reset
@@ -570,8 +655,50 @@ class SimulatedElmTransport implements ElmTransport {
         }
     }
 
+    //body controller (BCM), 745/765
+    private byte[] bodyResponse(String request) {
+
+        switch (request) {
+            case "2110":        //everything off, all doors closed, speed 0.01 km/h
+                return new Response(request, 57).put(7, 2, Math.round(speed() * 100.0)).bytes();
+            case "22FD02":      //all doors closed
+                return value(request, 1, 0);
+            default:
+                return null;
+        }
+    }
+
+    //instrument cluster (TDB), 743/763
+    private byte[] clusterResponse(String request) {
+
+        switch (request) {
+            case "2118":        //odometer, km
+                return new Response(request, 5).put(3, 3, 45678 + (long) distance()).bytes();
+            case "2119":        //maintenance: km
+                return new Response(request, 4).put(3, 2, 12000).bytes();
+            case "211A":        //maintenance: months
+                return new Response(request, 3).put(3, 1, 7).bytes();
+            case "211C":        //km since the maintenance message
+                return new Response(request, 4).bytes();
+            case "2113":        //no lamp is on
+                return new Response(request, 17).bytes();
+            case "2111":        //interval: 20 * 1000 km, 12 months, warning 15 * 100 km before
+                return new Response(request, 52).put(19, 1, 20).put(20, 1, 12).put(21, 1, 15).bytes();
+            case "2110":        //speed, km/h
+                return new Response(request, 19).put(12, 2, Math.round(speed())).bytes();
+            default:
+                return null;
+        }
+    }
+
     private static byte[] value(String request, int count, long value) {
         return new Response(request, 3 + count).put(4, count, value).bytes();
+    }
+
+    private static byte[] list(String request, int bytes, int... values) {
+        Response response = new Response(request, 3 + values.length * bytes);
+        for (int i = 0; i < values.length; i++) response.put(4 + i * bytes, bytes, values[i]);
+        return response.bytes();
     }
 
     //The bytes are counted from 1, as in docs/signals-kangoo.md

@@ -23,5 +23,10 @@
 
     <dimen name="altura_auxcons">38dp</dimen>
 
+    <!-- weights of the page Driving in portrait -->
+    <item name="driving_dashboard" type="dimen" format="float">0.6</item>
+    <item name="driving_flows" type="dimen" format="float">0.4</item>
+    <item name="driving_row" type="dimen" format="float">0.1</item>
+    <item name="driving_state" type="dimen" format="float">0.07</item>
 
 </resources>

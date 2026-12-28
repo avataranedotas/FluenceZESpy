@@ -13,16 +13,14 @@ android {
         applicationId 'io.github.thesmartgerman.kangoozespy'
         minSdkVersion 26
         targetSdkVersion 37
-        versionCode 1
-        versionName '0.1.0-alpha.1'
+        versionCode 3
+        versionName '0.2.0-alpha.2'
 
         ndk {
             // Tells Gradle to build outputs for the following ABIs and package
             // them into your APK.
             abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
         }
-
-
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -35,6 +33,15 @@ android {
         }
         erros_teste {
         }
+        // The same id as the release version, so that one can be installed over the other and both use the same
+        // settings and files. This needs the same signature.
+        debug {
+            versionNameSuffix '-debug'
+        }
+    }
+    lint {
+        // The findings that were already there, so that only new ones are reported. A new error stops the build.
+        baseline = file('lint-baseline.xml')
     }
     testOptions {
         // The unit tests run the protocol code of BTELMAsyncTask on the JVM. The few Android calls

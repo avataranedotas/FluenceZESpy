@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The journal creates its tables in the code. All cells of a column have the same id, see SignalOrigin. -->
+<resources>
+    <item name="journal_page" type="id" />
+    <item name="journal_odometer" type="id" />
+    <item name="journal_type" type="id" />
+    <item name="journal_duration" type="id" />
+    <item name="journal_soc" type="id" />
+    <item name="journal_temperature" type="id" />
+    <item name="journal_end" type="id" />
+    <item name="journal_distance" type="id" />
+    <item name="journal_battery" type="id" />
+    <item name="journal_motor" type="id" />
+    <item name="journal_heating" type="id" />
+    <item name="journal_dcdc" type="id" />
+    <item name="journal_consumption" type="id" />
+    <item name="journal_refusal" type="id" />
+</resources>

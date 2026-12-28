@@ -13,11 +13,46 @@ WIDTH, HEIGHT = 520, 260
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'src', 'main', 'res', 'drawable')
 
-#paint: body, light and dark parts, seams
-BLUE = '#3E76B4', '#A9C9EA', '#1F4678', '#1A3354'
-WHITE = '#EDF0F1', '#FFFFFF', '#8D989D', '#59646A'
+VALUES = os.path.join(OUT, '..', 'values')
+
+#The user selects these colours in the settings, see CarPicture.java. The names are attributes of a theme.
+BODY, BODY_TOP, BODY_UPPER, BODY_LOWER, BODY_EDGE, BODY_LIGHT, BODY_DARK, SEAM = PAINT = [
+    '?attr/' + name for name in ('carBody', 'carBodyTop', 'carBodyUpper', 'carBodyLower', 'carBodyEdge',
+                                 'carBodyLight', 'carBodyDark', 'carSeam')]
+REAR_WINDOW, OUTLINE = '?attr/carRearWindow', '?attr/carOutline'
+
+BODY_COLOURS = [
+    ('White', '#EDF0F1'), ('Silver', '#C3C9CC'), ('Grey', '#8B9499'), ('Graphite', '#50585D'),
+    ('Black', '#25292C'), ('Beige', '#D3C5A5'), ('Brown', '#6E4F3A'), ('Yellow', '#F0C419'),
+    ('Orange', '#E57A22'), ('Red', '#C62F2B'), ('Burgundy', '#7B2234'), ('Light blue', '#7FB2DD'),
+    ('Blue', '#3E76B4'), ('Navy', '#223C6B'), ('Light green', '#86B84C'), ('Dark green', '#2C6647')]
+TINTS = ['#%02X%02X%02X' % tuple(round(a + (b - a) * i / 7) for a, b in ((245, 18), (248, 23), (249, 26)))
+         for i in range(8)]
+NIGHT_OUTLINE = '#B8C4CA'
+
+#front and front side windows
+CLEAR = (0, '#FFFFFF'), (0.5, '#FAFCFD'), (1, '#E4EBEE')
+REFLECTION = '#9DB2BC', 0.22
+
+#the icon of the app does not change with the settings
+ICON_PAINT = dict(zip(PAINT + [OUTLINE], (
+    '#F4F6F7', '#FFFFFF', '#FFFFFF', '#DCE1E3', '#B9C2C6', '#FFFFFF', '#8D989D', '#59646A', '#00000000')))
 BLACK, GLASS = '#25292C', '#1C2328'
 ORANGE, CABLE = '#F08A1C', '#3FA9D6'
+
+
+#the tones of the body for one colour, in the order of PAINT
+def tones(colour):
+    rgb = [int(colour[i:i + 2], 16) for i in (1, 3, 5)]
+    luminance = (0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2]) / 255
+    light, dark = min(1, 0.35 + 1.6 * luminance), 1 - 0.62 * luminance
+
+    def mix(target, part):
+        return '#%02X%02X%02X' % tuple(round(v + (target - v) * part) for v in rgb)
+
+    seam = mix(255, 0.28) if luminance < 0.25 else mix(0, 0.72 * dark + 0.1)
+    return [colour, mix(255, 0.62 * light), mix(255, 0.26 * light), mix(0, 0.25 * dark), mix(0, 0.5 * dark),
+            mix(255, 0.6 * light), mix(0, 0.62 * dark), seam]
 
 
 class Picture:
@@ -75,6 +110,18 @@ class Picture:
     #from top to bottom, y in the units of the car
     def vertical(self, y0, y1, *stops):
         return [self.to_picture(0, y0)[1], self.to_picture(0, y1)[1], stops]
+
+    #replaces the attributes of the theme by colours
+    def painted(self, colours):
+        def paint(value):
+            return colours.get(value, value)
+
+        for item in self.items:
+            item['fill'], item['stroke'] = paint(item['fill']), paint(item['stroke'])
+            if item['gradient']:
+                y0, y1, stops = item['gradient']
+                item['gradient'] = [y0, y1, [(offset, paint(colour)) for offset, colour in stops]]
+        return self
 
     def svg(self, background):
         out = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d">' % (self.width, self.height),
@@ -154,7 +201,6 @@ def high_voltage(p, alpha):
 
 
 def maxi():
-    BODY, BODY_LIGHT, BODY_DARK, SEAM = BLUE
     p = Picture()
     p.shape([(310, 600), (420, 585), (800, 610), (1250, 660), (1440, 664), (1452, 690), (1330, 728), (1180, 738),
              (900, 690), (600, 640), (400, 632)], '#000000', 0.28)
@@ -176,8 +222,9 @@ def maxi():
              (1055, 640, 1), (990, 631), (740, 588)]
     rear = [(600, 567), (480, 556, 1), (338, 530, 1), (312, 515), (301, 490), (298, 440),
             (297, 400), (294, 360), (297, 320), (303, 275), (312, 230)]
+    p.shape(roof + front + rear, None, stroke=OUTLINE, width=3.4)
     p.shape(roof + front + rear, BODY, gradient=p.vertical(
-        178, 665, (0, '#B9D5F0'), (0.12, '#6FA0D2'), (0.5, BODY), (0.8, '#2D5F99'), (1, BODY_DARK)),
+        178, 665, (0, BODY_TOP), (0.12, BODY_UPPER), (0.5, BODY), (0.8, BODY_LOWER), (1, BODY_DARK)),
         stroke=SEAM, width=0.7)
 
     #light on the shoulders above the wheels
@@ -216,7 +263,7 @@ def maxi():
     sliding = [(575, 223), (640, 221), (700, 223), (718, 235), (720, 260), (716, 310), (710, 350), (700, 372),
                (680, 375), (620, 369), (565, 362), (550, 350), (547, 320), (551, 280), (560, 240)]
     for window in (quarter, sliding):
-        p.shape(window, GLASS, stroke=BLACK, width=0.8)
+        p.shape(window, REAR_WINDOW, stroke=BLACK, width=0.8)
     p.polygon([(352, 228), (410, 226), (385, 338), (340, 331)], '#FFFFFF', 0.1)
     p.polygon([(585, 228), (650, 226), (625, 364), (560, 356)], '#FFFFFF', 0.1)
     #rail and outline of the sliding door
@@ -234,8 +281,8 @@ def maxi():
              (761, 320)], BLACK)
     p.shape([(771, 262), (776, 239), (792, 233), (830, 238), (870, 245), (905, 256), (945, 278), (978, 304),
              (1003, 332), (1012, 352, 1), (1012, 395, 1), (900, 386), (788, 377), (774, 364), (770, 315)], GLASS,
-            gradient=p.vertical(233, 395, (0, '#5D7480'), (0.45, '#34444D'), (1, GLASS)))
-    p.polygon([(885, 250), (925, 266), (895, 385), (850, 381)], '#FFFFFF', 0.14)
+            gradient=p.vertical(233, 395, *CLEAR))
+    p.polygon([(885, 250), (925, 266), (895, 385), (850, 381)], *REFLECTION)
     p.line([(747, 198), (738, 260), (733, 350), (734, 450), (738, 520), (743, 575)], SEAM, 0.9)
     p.line([(748, 198, 1), (830, 202), (900, 218), (950, 238), (1000, 272), (1035, 315), (1052, 360), (1055, 410),
             (1050, 470), (1042, 530), (1030, 580), (1018, 605), (1005, 611), (985, 610), (743, 575)], SEAM, 0.8)
@@ -247,12 +294,12 @@ def maxi():
     #mirror
     p.shape([(985, 366, 1), (1028, 364, 1), (1041, 366), (1038, 390), (1025, 406), (1009, 404), (1006, 384)], BLACK)
     p.shape([(968, 350), (974, 332), (988, 323), (1005, 321), (1020, 330), (1026, 350), (1028, 366, 1),
-             (985, 370, 1), (971, 364)], '#6699CC', stroke=SEAM, width=0.6)
+             (985, 370, 1), (971, 364)], BODY_UPPER, stroke=SEAM, width=0.6)
 
     #windscreen
     p.shape([(963, 224, 1), (1015, 221), (1040, 228), (1090, 262), (1150, 308), (1200, 352, 1), (1180, 366),
              (1132, 373, 1), (1110, 358), (1085, 335), (1040, 285), (1000, 248)], '#B9CDD3',
-            gradient=p.vertical(221, 373, (0, '#DCE8EB'), (1, '#6F8B95')), stroke=SEAM, width=0.7)
+            gradient=p.vertical(221, 373, *CLEAR), stroke=SEAM, width=0.7)
     p.shape([(1130, 373, 1), (1180, 356), (1225, 362), (1229, 371), (1204, 384), (1178, 387), (1145, 380)], BLACK)
 
     #front
@@ -296,8 +343,14 @@ def van_high_voltage(p, alpha):
     p.line([(311, 262), (345, 290), (395, 292), (430, 278), (468, 260), (505, 276), (530, 304)], ORANGE, 1.8, alpha)
 
 
-def transporter():
-    BODY, BODY_LIGHT, BODY_DARK, SEAM = WHITE
+def transporter(icon=False):
+    if icon:
+        side = (0, '#5D7480'), (0.45, '#34444D'), (1, GLASS)
+        front = (0, '#6F8B95'), (0.5, '#465862'), (1, '#2A353B')
+        side_reflection, front_reflection = ('#FFFFFF', 0.12), ('#FFFFFF', 0.35)
+    else:
+        side = front = CLEAR
+        side_reflection = front_reflection = REFLECTION
     p = Van()
     p.shape([(182, 352), (300, 372), (420, 395), (490, 402), (600, 356), (715, 334), (742, 318), (700, 300),
              (500, 330), (300, 350)], '#000000', 0.28)
@@ -305,13 +358,14 @@ def transporter():
     p.line([(432, 94), (447, 61)], BLACK, 0.9)
 
     #body
-    p.shape([(272, 191), (300, 160), (330, 128), (352, 108), (375, 97), (400, 88), (440, 80), (500, 73), (560, 72),
+    body = [(272, 191), (300, 160), (330, 128), (352, 108), (375, 97), (400, 88), (440, 80), (500, 73), (560, 72),
              (620, 74), (670, 78), (708, 84, 1), (718, 105), (727, 140), (732, 190), (733, 240), (729, 262),
              (722, 282, 1), (700, 290, 1), (668, 298, 1), (498, 350, 1), (450, 330, 1), (408, 374, 1), (398, 377),
              (380, 379), (350, 380), (310, 377), (260, 368), (210, 357), (186, 349), (177, 340), (174, 318),
-             (172, 296), (174, 276), (182, 262), (188, 248), (192, 226), (203, 213), (220, 205), (245, 198)], BODY,
-            gradient=p.vertical(73, 380, (0, '#FFFFFF'), (0.5, '#F4F6F7'), (0.8, '#DCE1E3'),
-                                (1, '#B9C2C6')), stroke=SEAM, width=0.7)
+             (172, 296), (174, 276), (182, 262), (188, 248), (192, 226), (203, 213), (220, 205), (245, 198)]
+    p.shape(body, None, stroke=OUTLINE, width=3.4)
+    p.shape(body, BODY, gradient=p.vertical(73, 380, (0, BODY_UPPER), (0.5, BODY), (0.8, BODY_LOWER), (1, BODY_EDGE)),
+            stroke=SEAM, width=0.7)
 
     #the side is darker than the front, the hood is lighter
     p.shape([(519, 111, 1), (560, 92), (596, 88), (708, 84, 1), (718, 105), (727, 140), (732, 190), (733, 240),
@@ -349,8 +403,8 @@ def transporter():
              (603, 160), (606, 184), (600, 195), (560, 203), (518, 212)], BLACK)
     p.shape([(516, 200), (516, 170), (521, 152), (533, 134), (552, 119), (576, 111), (588, 112), (593, 128),
              (599, 160), (601, 188, 1), (560, 198), (517, 207, 1)], GLASS,
-            gradient=p.vertical(111, 207, (0, '#5D7480'), (0.45, '#34444D'), (1, GLASS)))
-    p.polygon([(566, 115), (583, 111), (590, 190), (572, 195)], '#FFFFFF', 0.12)
+            gradient=p.vertical(111, 207, *side))
+    p.polygon([(566, 115), (583, 111), (590, 190), (572, 195)], *side_reflection)
     p.line([(595, 88, 1), (560, 94), (535, 108), (515, 132), (507, 165), (506, 190), (508, 230), (512, 280),
             (515, 325), (517, 334, 1), (560, 325), (612, 309)], SEAM, 0.8)
     p.line([(595, 88), (610, 120), (618, 165), (621, 210), (620, 260), (612, 309)], SEAM, 0.8)
@@ -362,16 +416,16 @@ def transporter():
     #mirror
     p.polygon([(512, 194), (530, 193), (542, 199), (515, 207)], BLACK)
     p.shape([(522, 182), (525, 169), (540, 163), (559, 163), (564, 175), (563, 190), (555, 197), (540, 199),
-             (528, 196)], '#F4F6F7', stroke=SEAM, width=0.6)
+             (528, 196)], BODY, stroke=SEAM, width=0.6)
 
     #windscreen
     p.shape([(272, 191, 1), (300, 160), (330, 128), (355, 107), (400, 103), (450, 102), (500, 106), (519, 110, 1),
              (505, 140), (490, 170), (480, 190), (465, 201), (432, 207), (370, 203), (310, 199), (273, 197, 1)], BLACK)
     p.shape([(287, 187, 1), (306, 162), (334, 133), (360, 111), (410, 107), (460, 106), (510, 112, 1), (497, 140),
              (482, 170), (470, 190), (430, 199), (370, 197), (320, 193)], GLASS,
-            gradient=p.vertical(106, 199, (0, '#6F8B95'), (0.5, '#465862'), (1, '#2A353B')))
+            gradient=p.vertical(106, 199, *front))
     p.polygon([(316, 188), (326, 156), (352, 130), (385, 114), (413, 114), (401, 180), (370, 183), (345, 190)],
-              '#FFFFFF', 0.35)
+              *front_reflection)
     p.line([(285, 185), (305, 189), (327, 198)], BLACK, 1.3)
     p.line([(330, 195), (365, 193), (400, 200)], BLACK, 1.3)
     p.polygon([(426, 99), (432, 91), (436, 95), (430, 99)], BLACK)
@@ -432,11 +486,10 @@ def maxi_charging():
 
 
 def transporter_charging():
-    BODY, BODY_LIGHT, BODY_DARK, SEAM = WHITE
     p = Van()
     van_high_voltage(p, 1.0)
     #the open flap
-    p.shape([(195, 226), (208, 220), (224, 230), (229, 245), (218, 258), (204, 257), (195, 243)], '#F4F6F7',
+    p.shape([(195, 226), (208, 220), (224, 230), (229, 245), (218, 258), (204, 257), (195, 243)], BODY,
             stroke=SEAM, width=0.8)
     station(p)
     p.ellipse(193, 255, 7, 8, '#2C5F77', stroke=CABLE, width=1.0)
@@ -532,11 +585,48 @@ def battery():
     return p
 
 
+def write(name, lines):
+    with open(name, 'w', encoding='utf-8', newline='\n') as file:
+        file.write('\n'.join(lines + ['']))
+
+
+#the attributes, a style for each choice, and the lists for the palettes
+def colour_values():
+    def attribute(name):
+        return name[len('?attr/'):]
+
+    def style(name, colours):
+        return ['    <style name="%s">' % name] + [
+            '        <item name="%s">%s</item>' % (attribute(key), colour) for key, colour in colours] + ['    </style>']
+
+    def array(kind, name, items):
+        return ['    <%s name="%s">' % (kind, name)] + ['        <item>%s</item>' % item for item in items] + [
+            '    </%s>' % kind]
+
+    out = ['<?xml version="1.0" encoding="utf-8"?>', '<!-- Generated by tools/car_pictures.py, do not edit. -->',
+           '<resources>']
+    out += ['    <attr name="%s" format="color" />' % attribute(name) for name in PAINT + [REAR_WINDOW, OUTLINE]]
+    for i, (_, colour) in enumerate(BODY_COLOURS):
+        out += style('CarBody%d' % i, zip(PAINT, tones(colour)))
+    for i, colour in enumerate(TINTS):
+        out += style('CarTint%d' % i, [(REAR_WINDOW, colour)])
+    out += style('CarDay', [(OUTLINE, '#00000000')]) + style('CarNight', [(OUTLINE, NIGHT_OUTLINE)])
+    out += array('string-array', 'car_body_names', [name for name, _ in BODY_COLOURS])
+    out += array('array', 'car_body_colours', [colour for _, colour in BODY_COLOURS])
+    out += array('array', 'car_tint_colours', TINTS)
+    out += array('array', 'car_body_styles', ['@style/CarBody%d' % i for i in range(len(BODY_COLOURS))])
+    out += array('array', 'car_tint_styles', ['@style/CarTint%d' % i for i in range(len(TINTS))])
+    return out + ['</resources>']
+
+
 pictures = {'battery': battery(), 'car_transporter': transporter(), 'car_maxi': maxi(),
-            'car_transporter_charging': transporter_charging(), 'car_maxi_charging': maxi_charging()}
+            'car_transporter_charging': transporter_charging(), 'car_maxi_charging': maxi_charging(),
+            'launcher_car': transporter(icon=True).painted(ICON_PAINT)}
+write(os.path.join(VALUES, 'car_colours.xml'), colour_values())
 for name, picture in pictures.items():
-    with open(os.path.join(OUT, name + '.xml'), 'w', encoding='utf-8', newline='\n') as file:
-        file.write(picture.vector_drawable())
+    write(os.path.join(OUT, name + '.xml'), picture.vector_drawable().rstrip('\n').split('\n'))
     if len(sys.argv) > 1:
-        with open(os.path.join(sys.argv[1], name + '.svg'), 'w', encoding='utf-8') as file:
-            file.write(picture.svg('#fafafa' if 'charging' not in name else 'none'))
+        colours = dict(zip(PAINT, tones(dict(BODY_COLOURS)['Light blue' if 'maxi' in name else 'White'])))
+        colours.update({REAR_WINDOW: TINTS[6], OUTLINE: 'none'})
+        write(os.path.join(sys.argv[1], name + '.svg'),
+              [picture.painted(colours).svg('#fafafa' if 'charging' not in name else 'none')])

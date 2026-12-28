@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/page2"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -393,6 +394,12 @@
                 android:textStyle="bold"
                 android:visibility="invisible" />
 
+            <pt.alexmol.fluencezespy.PedalBar
+                android:id="@+id/pedals_2"
+                android:layout_width="181px"
+                android:layout_height="9px"
+                android:layout_gravity="top|center_horizontal" />
+
             <TextView
                 android:id="@+id/cruise_2"
                 android:layout_width="180px"
@@ -416,12 +423,12 @@
             <Space
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="0.68" />
+                android:layout_weight="0.777" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
-                android:layout_weight="0.32"
+                android:layout_weight="0.223"
                 android:orientation="vertical">
 
                 <LinearLayout
@@ -435,28 +442,39 @@
 
                     <TextView
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_weight="1"
                         android:text="Average Speed"
                         android:textColor="#ffffff"
                         android:textSize="@dimen/fonte_normal"
-                        android:gravity="center_horizontal" />
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="8sp"
+                        android:autoSizeMaxTextSize="@dimen/fonte_normal"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
+                        android:gravity="center" />
 
                     <TextView
                         android:id="@+id/avgspeed_2"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_weight="1"
                         android:text="-"
                         android:textColor="#ffffff"
-                        android:textSize="@dimen/fonte_grande" />
+                        android:textSize="@dimen/fonte_grande"
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="8sp"
+                        android:autoSizeMaxTextSize="@dimen/fonte_grande"
+                        android:gravity="center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1" />
 
                 </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="0.1"
+                    android:layout_weight="0.093"
                     android:background="@drawable/bordertop"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
@@ -465,12 +483,17 @@
                     <TextView
                         android:id="@+id/tripstart_2"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_weight="0.23"
                         android:text="(??/??/????)"
                         android:textColor="#ffffff"
                         android:textSize="@dimen/fonte_pequena"
-                        android:gravity="center_horizontal" />
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="8sp"
+                        android:autoSizeMaxTextSize="@dimen/fonte_pequena"
+                        android:gravity="center"
+                        android:includeFontPadding="false"
+                        android:maxLines="1" />
 
                     <ImageView
                         android:layout_width="0dp"
@@ -478,16 +501,23 @@
                         android:layout_weight="0.18"
                         android:src="@drawable/trip"
                         android:tint="#ffffff"
+                        tools:ignore="UseAppTint"
                         android:scaleType="fitCenter" />
 
                     <TextView
                         android:id="@+id/trip_2"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_weight="0.5"
                         android:text="-"
                         android:textColor="#ffffff"
                         android:textSize="@dimen/fonte_normal"
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="8sp"
+                        android:autoSizeMaxTextSize="@dimen/fonte_normal"
+                        android:gravity="center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
                         android:layout_marginLeft="8dp" />
 
                 </LinearLayout>
@@ -495,7 +525,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
-                    android:layout_weight="0.07"
+                    android:layout_weight="0.06"
                     android:background="@drawable/bordertop"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
@@ -504,11 +534,17 @@
                     <TextView
                         android:id="@+id/state_2"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="match_parent"
                         android:layout_weight="0.9"
                         android:text=""
                         android:textColor="#ffffff"
                         android:textSize="@dimen/fonte_pequena"
+                        android:autoSizeTextType="uniform"
+                        android:autoSizeMinTextSize="8sp"
+                        android:autoSizeMaxTextSize="@dimen/fonte_pequena"
+                        android:gravity="center_vertical"
+                        android:includeFontPadding="false"
+                        android:maxLines="1"
                         android:layout_marginLeft="8dp" />
 
                     <FrameLayout

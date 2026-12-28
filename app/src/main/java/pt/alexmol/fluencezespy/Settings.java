@@ -6,7 +6,6 @@ import android.bluetooth.BluetoothDevice;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -34,13 +33,20 @@ public class Settings extends AppCompatActivity {
     private static final int REQUEST_SAVE_FILES = 2;
     private static final int REQUEST_REPLAY_FILE = 3;
     private static final int REQUEST_LOCAL_NETWORK = 4;
+    private static final int REQUEST_NOTIFICATIONS = 5;
+    private static final int REQUEST_BLE = 6;
     private static final String STATE_ALL_FILES = "allFiles";
     private static final String STATE_SIMULATION = "simulation";
+    private static final String STATE_CAR = "car";
 
     private DiagnosticExport export;
     //null if there is no simulation in this build
     private ReplaySelection replay = null;
     private ConnectionSettings connection;
+    private CarSettings car;
+    private UpdateSettings update;
+    private ServiceSettings service;
+    private CellSettings cells;
     private boolean deviceListFilled = false;
 
     private boolean keepscreenon;
@@ -125,14 +131,14 @@ public class Settings extends AppCompatActivity {
 
 
 
-        connection = new ConnectionSettings(this, savedInstanceState == null, REQUEST_LOCAL_NETWORK,
-                this::askForBluetooth);
+        connection = new ConnectionSettings(this, savedInstanceState, REQUEST_LOCAL_NETWORK, REQUEST_BLE,
+                this::askForBluetooth, export::onNewFile);
 
         //the list needs the Bluetooth permission, the other settings also work without it
         if (PermissionHelper.hasBluetoothConnect(this)) fillDeviceList();
         else {
             ((TextView) findViewById(R.id.textViewBluetoothDevice)).setText(R.string.bt_permission_no_list);
-            if (savedInstanceState == null && !simulationon && !connection.isWlan()) askForBluetooth();
+            if (savedInstanceState == null && !simulationon && !connection.isWlan() && !connection.isBle()) askForBluetooth();
         }
 
 
@@ -182,28 +188,12 @@ public class Settings extends AppCompatActivity {
 
 
         //the car that is shown on the page "General"
-        Spinner cars = (Spinner) findViewById(R.id.carspinner);
-        ArrayAdapter<CharSequence> carAdapter = ArrayAdapter.createFromResource(this, R.array.car_array, android.R.layout.simple_list_item_1);
-        carAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        cars.setAdapter(carAdapter);
-        cars.setSelection(settings.getInt("carmodel", MainActivity.CAR_MAXI));
+        int[] carState = savedInstanceState == null ? null : savedInstanceState.getIntArray(STATE_CAR);
+        car = new CarSettings(this, carState == null ? CarPicture.load(settings) : CarPicture.fromState(carState));
 
-        String versionName = BuildConfig.VERSION_NAME;
-
-
-
-        try {
-            String teste = getPackageName();
-            PackageInfo pInfo = getPackageManager().getPackageInfo(teste,0);
-            versionName = pInfo.versionName;
-        }
-        catch (Exception e ) {
-            versionName = "";
-        }
-
-
-        TextView view = (TextView) findViewById(R.id.version);
-        view.setText("Version "+ versionName);
+        service = new ServiceSettings(this, savedInstanceState, REQUEST_NOTIFICATIONS, milesmodeon);
+        cells = new CellSettings(this, savedInstanceState);
+        update = new UpdateSettings(this, savedInstanceState);
         findViewById(R.id.projectPage).setOnClickListener(row -> openProjectPage());
 
 
@@ -217,13 +207,15 @@ public class Settings extends AppCompatActivity {
 
         //the permission may have been granted meanwhile
         if (!deviceListFilled && PermissionHelper.hasBluetoothConnect(this)) fillDeviceList();
+        connection.onResume();
         export.onResume();
+        update.onResume();
     }
 
-    //in the browser, so this app needs no permission for it
+    //the download page if there is a newer version, in the browser
     private void openProjectPage() {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.project_page_url))));
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(update.page())));
         }
         catch (ActivityNotFoundException e) {
             Toast.makeText(this, R.string.project_page_no_app, Toast.LENGTH_LONG).show();
@@ -239,13 +231,15 @@ public class Settings extends AppCompatActivity {
     @Override
     protected void onStop() {
         super.onStop();
-        connection.stopTest();
+        connection.onStop();
+        cells.onStop();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         export.onPause();
+        update.onPause();
     }
 
     //the system may destroy this activity while the user chooses the place for the files
@@ -254,6 +248,11 @@ public class Settings extends AppCompatActivity {
         super.onSaveInstanceState(state);
         state.putBoolean(STATE_ALL_FILES, export.isAll());
         state.putBoolean(STATE_SIMULATION, simulationon);
+        state.putIntArray(STATE_CAR, car.state());
+        connection.saveState(state);
+        update.saveState(state);
+        service.saveState(state);
+        cells.saveState(state);
         if (replay != null) replay.saveState(state);
     }
 
@@ -273,6 +272,8 @@ public class Settings extends AppCompatActivity {
                 && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
             PermissionHelper.showBluetoothDenied(this);
         }
+        if (requestCode == REQUEST_BLE) connection.onBlePermissionResult(grantResults);
+        if (requestCode == REQUEST_NOTIFICATIONS) service.onPermissionResult();
     }
 
     //Criar lista de dispositivos bluetooth emparelhados
@@ -285,6 +286,7 @@ public class Settings extends AppCompatActivity {
         BluetoothAdapter mBluetoothAdapter = BluetoothAdapter.getDefaultAdapter();
         if (mBluetoothAdapter == null) return;
 
+        //noinspection MissingPermission
         Set<BluetoothDevice> pairedDevices = mBluetoothAdapter.getBondedDevices();
         if (pairedDevices == null) return;
 
@@ -313,11 +315,14 @@ public class Settings extends AppCompatActivity {
         deviceList.setSelected(true);
     }
 
+    //only call with the Bluetooth permission granted
     private static String getDeviceAlias(BluetoothDevice device) {
 
         //public API since Android 11
+        //noinspection MissingPermission
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return device.getAlias();
 
+        //noinspection MissingPermission
         String deviceAlias = device.getName();
         try {
             Method method = device.getClass().getMethod("getAliasName");
@@ -397,13 +402,16 @@ public class Settings extends AppCompatActivity {
             MainActivity.tipounidades = tipounidades;
             editor.putInt("tipounidades", tipounidades);
 
-            MainActivity.carModel = ((Spinner) findViewById(R.id.carspinner)).getSelectedItemPosition();
-            editor.putInt("carmodel", MainActivity.carModel);
+            car.save(editor);
+            update.save(editor);
+            service.save(editor);
+            cells.save(editor);
 
             //MainActivity.reverseModeMain = reversemodeon;
 
 
             editor.commit();
+            ServiceReminder.schedule(this);
             // finish
             connection.stopTest();
             finish();
@@ -444,6 +452,7 @@ public class Settings extends AppCompatActivity {
             simplepointeron = checked;
         } else if (id == R.id.checkboxmiles) {
             milesmodeon = checked;
+            service.setMiles(checked);
         } else if (id == R.id.checkBoxScreen) {
             keepscreenon = checked;
         } else if (id == R.id.checkboxreversemode) {

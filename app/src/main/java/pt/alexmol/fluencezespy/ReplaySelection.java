@@ -12,7 +12,6 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
-import android.widget.CheckedTextView;
 import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.TextView;
@@ -48,6 +47,7 @@ class ReplaySelection {
     private static class Item {
         File file;
         String text;
+        DriveTimeline timeline;
     }
 
     private final AppCompatActivity activity;
@@ -136,12 +136,10 @@ class ReplaySelection {
     private Item read(File file) {
         try {
             RecordedDrive drive = ElmSimulation.read(file);
-            int count = drive.kickDowns().size();
             Item item = new Item();
             item.file = file;
-            item.text = activity.getString(R.string.replay_minutes, ReplayBar.minutes(drive.durationMillis()))
-                    + (count == 0 ? "" : ", " + activity.getResources().getQuantityString(
-                    R.plurals.replay_kickdowns, count, count));
+            item.text = activity.getString(R.string.replay_minutes, ReplayBar.minutes(drive.durationMillis()));
+            item.timeline = drive.timeline();
             return item;
         }
         catch (IOException | RuntimeException e) {
@@ -159,26 +157,31 @@ class ReplaySelection {
         final ArrayAdapter<Item> adapter = new ArrayAdapter<Item>(activity, R.layout.replay_file, items) {
             @Override
             public View getView(int position, View old, ViewGroup parent) {
-                CheckedTextView view = (CheckedTextView) (old != null ? old
+                TimelineItemView view = (TimelineItemView) (old != null ? old
                         : activity.getLayoutInflater().inflate(R.layout.replay_file, parent, false));
                 Item item = getItem(position);
                 view.setText(DiagnosticFiles.name(item.file) + "\n" + item.text);
+                view.setTimeline(item.timeline);
                 return view;
             }
         };
 
+        //not the list of the dialog, which would push a view below it and the buttons off the screen
+        View content = activity.getLayoutInflater().inflate(R.layout.replay_files, null);
+        ((TextView) content.findViewById(R.id.replayLegend)).setText(TimelinePainter.legend(activity));
+        final ListView list = content.findViewById(R.id.replayFiles);
+        list.setAdapter(adapter);
         final AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle(R.string.replay_drive)
-                .setSingleChoiceItems(adapter, -1, null)
+                .setView(content)
                 //the neutral button is the one on the left
                 .setNeutralButton(R.string.replay_other_file, (d, which) -> chooseOtherFile())
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.ok, (d, which) -> {
-                    int position = ((AlertDialog) d).getListView().getCheckedItemPosition();
+                    int position = list.getCheckedItemPosition();
                     if (position >= 0 && position < items.size()) choose(items.get(position));
                 })
                 .show();
-        final ListView list = dialog.getListView();
 
         //newest first, they appear one after the other
         final List<File> files = DiagnosticFiles.in(activity.getExternalFilesDir(ElmTrafficLog.DIRECTORY)).newestFirst();

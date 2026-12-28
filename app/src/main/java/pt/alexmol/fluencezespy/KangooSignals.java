@@ -18,6 +18,8 @@ final class KangooSignals {
     static final int EVENT_CELL_VOLTAGE = 501;
     static final int EVENT_CELL_SHUNT = 601;
     static final int CELLS = 96;
+    //event of the first value of the Journal
+    static final int EVENT_JOURNAL = 701;
 
     /**
      * Positions in MainActivity.valoresmemorizados. The comments give the unit of the raw value.
@@ -75,7 +77,7 @@ final class KangooSignals {
         static final int VIN_4_TO_7 = 82;
         static final int VIN_3 = 83;                            //1 character, the first one of the VIN
         static final int INSULATION_LEVEL = 93;                 //0 = no failure, 1, 2 = failure level, 3 = unavailable
-        static final int QUICK_DROPS = 98;
+        static final int QUICK_DROPS = 98;                      //1 with the first battery (D20)
         static final int HEATER_POWER = 103;                    //25 W
         static final int TRIP_ENERGY = 106;                     //Wh
         static final int TRIP_DISTANCE = 122;                   //0.0001 km (D8)
@@ -85,8 +87,13 @@ final class KangooSignals {
         static final int KICK_DOWN = 127;                       //1 = kick down
         static final int CRUISE_SPEED = 128;                    //km/h, set by the driver
         static final int CRUISE_STATE = 130;                    //see KangooValues.cruiseState()
+        static final int ACCELERATOR = 133;                     //0.1 %, 1000 = pressed to the end
+        static final int BRAKE_PEDAL = 134;                     //see KangooValues.brake()
         static final int START_REFUSAL = 132;                   //see KangooValues.startRefusal()
-        static final int ODOMETER = 19;                         //km, of the vehicle (D1), not of the battery
+        static final int ODOMETER = 19;                         //km, of the instrument cluster (D1), not of the battery
+        static final int SERVICE_DISTANCE = 135;                //km until the next service, of the instrument cluster (D16)
+        static final int SERVICE_MONTHS = 136;                  //months until the next service
+        static final int EVC_ODOMETER = 196;                    //km, counter of the EVC, only for the journal (D1)
 
         //inverter and DC/DC converter
         static final int DCDC_TEMPERATURE = 60;                 //1/64 degC
@@ -118,6 +125,8 @@ final class KangooSignals {
         static final int LAST_TRIP_DISTANCE = 191;              //TRIP_DISTANCE of the previous update
         static final int TRIP_START = 192;                      //s since 1970, when the trip was reset
         static final int CRUISE_SPEED_SET = 193;                //1 = CRUISE_SPEED was used in this drive
+        static final int ODOMETER_TIME = 197;                   //s since 1970, when ODOMETER was read
+        static final int ODOMETER_OFFSET = 198;                 //km, EVC_ODOMETER - ODOMETER, both read together
 
         //not from the car: what the page "Driving" shows as range, set by MainActivity
         static final int RANGE_DISPLAY = 195;
@@ -129,7 +138,9 @@ final class KangooSignals {
     enum Ecu {
         LBC("79B", "7BB"),  //battery controller
         EVC("7E4", "7EC"),  //vehicle controller
-        PEB("75A", "77E");  //inverter and DC/DC converter
+        PEB("75A", "77E"),  //inverter and DC/DC converter
+        BCM("745", "765"),  //body controller, only read for the log
+        TDB("743", "763");  //instrument cluster
 
         final String requestId;
         final String responseId;
@@ -140,8 +151,8 @@ final class KangooSignals {
         }
     }
 
-    //how often something is read
-    enum Cycle { ALWAYS, SECOND, FIVE_SECONDS, TEN_SECONDS, MINUTE }
+    //How often something is read. ONCE is once per connection, and only for LOGGED_ONLY.
+    enum Cycle { ALWAYS, SECOND, FIVE_SECONDS, TEN_SECONDS, MINUTE, TEN_MINUTES, ONCE }
 
     interface Publisher {
         void publish(int event, int value);
@@ -178,13 +189,32 @@ final class KangooSignals {
         final int minLength;    //bytes of the response
         final Cycle cycle;
         final List<Signal> signals;
+        //Left out in the first pass after connecting and sent in the next one. For values that hardly ever
+        //change, so that the others are there sooner.
+        final boolean postponed;
 
         private Request(Ecu ecu, String data, int minLength, Cycle cycle, Signal... signals) {
+            this(ecu, data, minLength, cycle, Collections.unmodifiableList(Arrays.asList(signals)), false);
+        }
+
+        private Request(Ecu ecu, String data, int minLength, Cycle cycle, List<Signal> signals, boolean postponed) {
             this.ecu = ecu;
             this.data = data;
             this.minLength = minLength;
             this.cycle = cycle;
-            this.signals = Collections.unmodifiableList(Arrays.asList(signals));
+            this.signals = signals;
+            this.postponed = postponed;
+        }
+
+        private Request postpone() {
+            return new Request(ecu, data, minLength, cycle, signals, true);
+        }
+
+        //a list of the charges, see JOURNAL
+        boolean isJournal() {
+            if (signals.isEmpty()) return false;
+            int entry = signals.get(0).event - EVENT_JOURNAL;
+            return entry >= 0 && entry < Journal.FIRST_REFUSAL;
         }
 
         //number of CAN frames of the shortest valid response: 6 bytes in the first one, then 7 each
@@ -262,6 +292,24 @@ final class KangooSignals {
         return signals;
     }
 
+    //the last ten charges, the value has the lowest bits of its bytes
+    private static Request journal(String data, int list, int bytes, int bitCount) {
+        Signal[] signals = new Signal[Journal.CHARGES];
+        for (int i = 0; i < signals.length; i++) {
+            signals[i] = new Signal(EVENT_JOURNAL + Journal.position(list, i), 4 + i * bytes, bytes * 8 - bitCount,
+                    bitCount, false, false);
+        }
+        return new Request(Ecu.EVC, data, 3 + signals.length * bytes, Cycle.TEN_MINUTES, signals).postpone();
+    }
+
+    private static Signal[] refusals() {
+        Signal[] signals = new Signal[Journal.REFUSALS];
+        for (int i = 0; i < signals.length; i++) {
+            signals[i] = new Signal(EVENT_JOURNAL + Journal.FIRST_REFUSAL + i, 4 + i, 5, 3, false, false);
+        }
+        return signals;
+    }
+
     //the low half of each byte has the shunts of four cells
     private static Signal[] cellShunts() {
         Signal[] signals = new Signal[CELLS];
@@ -276,6 +324,12 @@ final class KangooSignals {
     // Requests, in the order in which they are sent
     //****************************************************************************************
 
+    //CellAlarm needs the highest cell before the lowest one
+    static final Request CELL_LIMITS = new Request(Ecu.LBC, "2103", 35, Cycle.SECOND,
+            signed(Index.OVER_CURRENT_HEAT, 7, 16),
+            unsigned(Index.MAX_CELL_VOLTAGE, 13, 16),
+            unsigned(Index.MIN_CELL_VOLTAGE, 15, 16));
+
     static final Request BATTERY_MAIN = new Request(Ecu.LBC, "2101", 53, Cycle.SECOND,
             new Signal(Index.BATTERY_CURRENT + EVENT_OFFSET, 9, 0, 32, true, true),
             unsigned(Index.INPUT_POSSIBLE_POWER, 25, 16),
@@ -287,9 +341,11 @@ final class KangooSignals {
             signed(Index.PRESENT_FULL_CAPACITY, 43, 32),
             unsigned(Index.MAX_CHARGE_POWER, 49, 16));
 
-    //these four are also read between the others, see BTELMAsyncTask.refreshSpeed()
+    //these six are also read between the others, see BTELMAsyncTask.refreshSpeed()
     static final Request SPEED = new Request(Ecu.EVC, "222050", 5, Cycle.ALWAYS, unsigned(Index.VEHICLE_SPEED, 4, 16));
     static final Request KICK_DOWN = new Request(Ecu.EVC, "222C2C", 4, Cycle.ALWAYS, bits(Index.KICK_DOWN, 4, 7, 1));
+    static final Request ACCELERATOR = new Request(Ecu.EVC, "22202E", 5, Cycle.ALWAYS, unsigned(Index.ACCELERATOR, 4, 16));
+    static final Request BRAKE_PEDAL = new Request(Ecu.EVC, "22200F", 4, Cycle.ALWAYS, bits(Index.BRAKE_PEDAL, 4, 4, 4));
     //stays on during a kick down, unlike 223446
     static final Request ECO_MODE = new Request(Ecu.EVC, "223452", 4, Cycle.SECOND, bits(Index.ECO_MODE, 4, 7, 1));
     static final Request POWER_TRAIN_CURRENT = new Request(Ecu.PEB, "22301D", 5, Cycle.ALWAYS,
@@ -297,11 +353,41 @@ final class KangooSignals {
 
     static final List<Request> REQUESTS = createRequests();
 
-    //Only sent while the traffic is logged, to settle open points of docs/signals-kangoo.md (D9, D10, D13).
+    //The lists of the charges. The same position means the same charge only if all were read between two charges.
+    static final List<Request> JOURNAL = journalRequests();
+
+    //Only sent while the traffic is logged, to settle open points of docs/signals-kangoo.md (D9, D10, D13, D14, D16-D20).
+    //They come after all others and are left out in the high speed mode, as the driving values go first.
     static final List<Request> LOGGED_ONLY = Collections.unmodifiableList(Arrays.asList(
-            new Request(Ecu.EVC, "22202E", 5, Cycle.FIVE_SECONDS),      //accelerator pedal position
             new Request(Ecu.EVC, "223446", 4, Cycle.FIVE_SECONDS),      //eco mode request, off during a kick down
-            new Request(Ecu.EVC, "223375", 8, Cycle.MINUTE)));          //the last five reasons of a refused start
+            new Request(Ecu.EVC, "222025", 4, Cycle.FIVE_SECONDS),      //the two switches of the brake pedal
+            new Request(Ecu.EVC, "222026", 4, Cycle.FIVE_SECONDS),
+            new Request(Ecu.EVC, "223464", 4, Cycle.FIVE_SECONDS),      //brake pedal ratio
+            new Request(Ecu.EVC, "22222B", 4, Cycle.FIVE_SECONDS),      //parking brake
+            //to compare them with the broadcast frames
+            new Request(Ecu.EVC, "223045", 5, Cycle.MINUTE),            //motor speed, 1F8
+            new Request(Ecu.EVC, "223451", 5, Cycle.MINUTE),            //range, 654
+            new Request(Ecu.EVC, "223459", 5, Cycle.MINUTE),            //mean consumption, 654
+            new Request(Ecu.EVC, "223028", 4, Cycle.MINUTE),            //load of the DC/DC converter, 1FD
+            //the last ten charges, what the journal does not need
+            new Request(Ecu.EVC, "2233D3", 13, Cycle.ONCE),
+            new Request(Ecu.EVC, "223415", 23, Cycle.ONCE),
+            //the last ten battery swaps
+            new Request(Ecu.EVC, "22343D", 43, Cycle.ONCE),             //numbers of the batteries
+            new Request(Ecu.EVC, "223449", 43, Cycle.ONCE),             //total distance
+            //these ECUs may refuse all of them, as it is not known whether they need a session
+            new Request(Ecu.BCM, "2110", 57, Cycle.TEN_SECONDS),        //brake, indicators, doors, reverse gear
+            new Request(Ecu.BCM, "22FD02", 4, Cycle.TEN_SECONDS),       //doors
+            new Request(Ecu.TDB, "211C", 4, Cycle.MINUTE),              //km since the maintenance message
+            new Request(Ecu.TDB, "2113", 17, Cycle.MINUTE),             //reasons for the SERVICE and STOP lamps
+            new Request(Ecu.TDB, "2111", 52, Cycle.MINUTE),             //configuration, with the maintenance interval
+            new Request(Ecu.TDB, "2110", 19, Cycle.TEN_SECONDS)));      //inputs, such as lights and driver door
+
+    private static List<Request> journalRequests() {
+        List<Request> list = new ArrayList<Request>();
+        for (Request request : REQUESTS) if (request.isJournal()) list.add(request);
+        return Collections.unmodifiableList(list);
+    }
 
     private static List<Request> createRequests() {
 
@@ -309,6 +395,8 @@ final class KangooSignals {
 
         list.add(SPEED);
         list.add(KICK_DOWN);
+        list.add(ACCELERATOR);
+        list.add(BRAKE_PEDAL);
         list.add(new Request(Ecu.PEB, "22301C", 4, Cycle.ALWAYS, bits(Index.INVERTER_ACTIVATION, 4, 7, 1)));
         list.add(POWER_TRAIN_CURRENT);
         list.add(new Request(Ecu.PEB, "22300E", 5, Cycle.ALWAYS, signed(Index.DC_HIGH_VOLTAGE, 4, 16)));
@@ -320,20 +408,19 @@ final class KangooSignals {
         list.add(new Request(Ecu.EVC, "222035", 4, Cycle.SECOND, unsigned(Index.CRUISE_SPEED, 4, 8)));
         list.add(BATTERY_MAIN);
         //right after the sum of the cell voltages, as they are compared and change with the load
-        list.add(new Request(Ecu.LBC, "2103", 35, Cycle.SECOND,
-                signed(Index.OVER_CURRENT_HEAT, 7, 16),
-                unsigned(Index.MAX_CELL_VOLTAGE, 13, 16),
-                unsigned(Index.MIN_CELL_VOLTAGE, 15, 16)));
+        list.add(CELL_LIMITS);
 
         list.add(new Request(Ecu.EVC, "22332C", 4, Cycle.FIVE_SECONDS, bits(Index.START_REFUSAL, 4, 5, 3)));
 
-        list.add(new Request(Ecu.EVC, "222006", 6, Cycle.TEN_SECONDS, unsigned(Index.ODOMETER, 4, 24)));
         list.add(new Request(Ecu.EVC, "2233DC", 6, Cycle.TEN_SECONDS, unsigned(Index.ENERGY_CONSUMED, 4, 24)));
         list.add(new Request(Ecu.EVC, "2233DD", 6, Cycle.TEN_SECONDS, unsigned(Index.TRIP_ENERGY, 4, 24)));
         list.add(new Request(Ecu.EVC, "2233DE", 7, Cycle.TEN_SECONDS, signed(Index.TRIP_DISTANCE, 4, 32)));
         list.add(new Request(Ecu.EVC, "223347", 4, Cycle.TEN_SECONDS, unsigned(Index.HEATER_POWER, 4, 8)));
         list.add(new Request(Ecu.PEB, "223013", 5, Cycle.TEN_SECONDS, signed(Index.DCDC_CURRENT, 4, 16)));
         list.add(new Request(Ecu.EVC, "22336C", 5, Cycle.TEN_SECONDS, unsigned(Index.QUICK_DROPS, 4, 16)));
+        list.add(new Request(Ecu.TDB, "2118", 5, Cycle.TEN_SECONDS, unsigned(Index.ODOMETER, 3, 24)));
+        //directly after the odometer, as the app needs the difference of the two
+        list.add(new Request(Ecu.EVC, "222006", 6, Cycle.MINUTE, unsigned(Index.EVC_ODOMETER, 4, 24)));
 
         list.add(new Request(Ecu.LBC, "2104", 16, Cycle.MINUTE,
                 signed(Index.BATTERY_TEMPERATURE_1, 5, 8),
@@ -367,17 +454,36 @@ final class KangooSignals {
                 unsigned(Index.LBC_HARDWARE_END, 14, 24),
                 unsigned(Index.LBC_SOFTWARE, 17, 16),
                 unsigned(Index.LBC_EDITION, 19, 16),
-                unsigned(Index.LBC_CALIBRATION, 21, 16)));
+                unsigned(Index.LBC_CALIBRATION, 21, 16)).postpone());
         list.add(new Request(Ecu.EVC, "2181", 21, Cycle.MINUTE,
                 unsigned(Index.VIN_16_TO_19, 16, 32),
                 unsigned(Index.VIN_12_TO_15, 12, 32),
                 unsigned(Index.VIN_8_TO_11, 8, 32),
                 unsigned(Index.VIN_4_TO_7, 4, 32),
-                unsigned(Index.VIN_3, 3, 8)));
+                unsigned(Index.VIN_3, 3, 8)).postpone());
         list.add(new Request(Ecu.EVC, "223307", 4, Cycle.MINUTE, unsigned(Index.HEAT_WATER_TEMPERATURE, 4, 8)));
         list.add(new Request(Ecu.EVC, "22330C", 4, Cycle.MINUTE, bits(Index.INSULATION_LEVEL, 4, 6, 2)));
         list.add(new Request(Ecu.EVC, "2233B1", 4, Cycle.MINUTE, unsigned(Index.EXTERNAL_TEMPERATURE, 4, 8)));
         list.add(new Request(Ecu.EVC, "2233EE", 5, Cycle.MINUTE, unsigned(Index.INSULATION_RESISTANCE, 4, 16)));
+
+        //the journal, together so that all lists are about the same charges
+        list.add(new Request(Ecu.EVC, "223375", 8, Cycle.MINUTE, refusals()).postpone());
+        list.add(journal("2233D4", Journal.ODOMETER, 3, 24));
+        list.add(journal("2233D5", Journal.END, 1, 2));
+        list.add(journal("2233D6", Journal.TYPE, 1, 2));
+        list.add(journal("2233D7", Journal.SOC, 2, 16));
+        list.add(journal("2233D8", Journal.TEMPERATURE, 1, 8));
+        list.add(journal("2233D9", Journal.DURATION, 2, 16));
+        list.add(journal("223411", Journal.ENERGY_ODOMETER, 3, 24));
+        list.add(journal("223412", Journal.BATTERY_ENERGY, 2, 16));
+        list.add(journal("223413", Journal.MOTOR_ENERGY, 2, 16));
+        list.add(journal("223414", Journal.HEATING_ENERGY, 2, 16));
+        list.add(journal("223416", Journal.DCDC_ENERGY, 2, 16));
+
+        //maintenance message of the instrument cluster
+        list.add(new Request(Ecu.TDB, "2119", 4, Cycle.TEN_MINUTES, unsigned(Index.SERVICE_DISTANCE, 3, 16)));
+        list.add(new Request(Ecu.TDB, "211A", 3, Cycle.TEN_MINUTES, unsigned(Index.SERVICE_MONTHS, 3, 8)));
+
         list.add(new Request(Ecu.PEB, "223018", 5, Cycle.MINUTE, signed(Index.DCDC_TEMPERATURE, 4, 16)));
         list.add(new Request(Ecu.PEB, "22302B", 5, Cycle.MINUTE, signed(Index.INVERTER_TEMPERATURE, 4, 16)));
         list.add(new Request(Ecu.PEB, "22302C", 5, Cycle.MINUTE, signed(Index.STATOR_TEMPERATURE, 4, 16)));

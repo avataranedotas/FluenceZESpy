@@ -16,6 +16,16 @@ import static org.junit.Assert.assertTrue;
 
 public class ElmTrafficLogTest {
 
+    @Test
+    public void runsTheActionOnceAtTheEnd() {
+        final int[] runs = {0};
+        ElmTrafficLog ended = new ElmTrafficLog(new StringWriter());
+        ended.onClose(() -> runs[0]++);
+        ended.close();
+        ended.close();
+        assertEquals(1, runs[0]);
+    }
+
     @Rule
     public final TemporaryFolder folder = new TemporaryFolder();
 

@@ -4,7 +4,6 @@ import org.junit.Test;
 
 import java.io.IOException;
 import java.io.StringReader;
-import java.util.Collections;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -47,6 +46,17 @@ public class ReplayElmTransportTest {
 
     private static String kickDown(ReplayElmTransport elm) {
         return elm.answer("03222c2c1");
+    }
+
+    //see DisplayInfo, the device may also be turned between a request and its answer
+    @Test
+    public void ignoresTheLinesAboutTheDisplay() throws IOException {
+        String display = " # Display 1080 x 2400 px, 420 dpi, 411 x 914 dp, portrait, phone view\n";
+        RecordedDrive drive = drive("10:00:00.000" + display + "10:00:00.000 > atsh7E4\n10:00:00.000 < OK\n10:00:00.000 < >\n"
+                + "10:00:01.000 > 03222C2C\n10:00:01.000" + display + "10:00:01.000 < 04622C2C01AAAAAA\n10:00:01.000 < >\n");
+        ReplayElmTransport elm = replay(drive);
+        elm.answer("atsh7E4");
+        assertEquals("04622C2C01AAAAAA\r\r>", kickDown(elm));
     }
 
     @Test
@@ -122,11 +132,6 @@ public class ReplayElmTransportTest {
         drive.setPlaying(true);
         assertTrue(drive.isPlaying());
         assertEquals(0, drive.positionMillis());
-    }
-
-    @Test
-    public void findsTheKickDowns() throws IOException {
-        assertEquals(Collections.singletonList(3000L), drive(LOG).kickDowns());
     }
 
     @Test

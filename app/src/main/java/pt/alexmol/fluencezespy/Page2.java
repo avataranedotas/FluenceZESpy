@@ -5,6 +5,7 @@ package pt.alexmol.fluencezespy;
  */
 
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -26,17 +27,22 @@ import pt.alexmol.fluencezespy.KangooSignals.Index;
  */
 public class Page2 extends PageFragment {
 
-    private static final int NOT_MEASURED = -1;
     //px, the size of the dashboard in the layouts. It is scaled to the available space.
     private static final float DASHBOARD_SIZE = 200f;
+    //px in the layouts, the lower end of the cruise control with a small space
+    private static final float CRUISE_END = 160f;
     //ms
     private static final int FRAME_TIME = 30;
 
     private static boolean pageVisible;
 
     private final Handler handler = new Handler();
-    private int size = NOT_MEASURED;
+    private int size = 0;
     private boolean scaled = false;
+    //px, the space that the dashboard was measured for
+    private int measuredWidth = 0;
+    private int measuredHeight = 0;
+    private boolean consumptionLimited = false;
 
     //kW, 0 if unknown
     private double power = 0.0;
@@ -68,6 +74,22 @@ public class Page2 extends PageFragment {
             }
         });
 
+        //the whole line with the state of the car
+        ((View) v.findViewById(R.id.state_2).getParent()).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View va) {
+                MyBus.getInstance().post(new Page2TaskResultEvent(3004));
+            }
+        });
+
+        consumptionLimited = false;
+
+        //for example the replay bar takes a part of the height
+        v.findViewById(R.id.contemprog2).addOnLayoutChangeListener(
+                (dashboard, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                    if (right - left != measuredWidth || bottom - top != measuredHeight) scaled = false;
+                });
+
         return v;
     }
 
@@ -86,15 +108,7 @@ public class Page2 extends PageFragment {
 
         //the dashboard is shown when its size is known
         scaled = false;
-        size = NOT_MEASURED;
-        final View dashboard = view(R.id.contemprog2);
-        dashboard.setVisibility(View.INVISIBLE);
-        dashboard.post(new Runnable() {
-            @Override
-            public void run() {
-                size = Math.min(dashboard.getWidth(), dashboard.getHeight());
-            }
-        });
+        view(R.id.contemprog2).setVisibility(View.INVISIBLE);
 
         handler.post(timedTask);
     }
@@ -225,6 +239,8 @@ public class Page2 extends PageFragment {
         setVisible(R.id.eco_2, car.isEcoMode());
         setVisible(R.id.kickdown_2, car.isKickDown());
         showCruise(car);
+        PedalBar pedals = view(R.id.pedals_2);
+        pedals.setPedals(car.brake(), car.isCoasting(), car.accelerator());
     }
 
     //green while it is active, grey while it waits, red after a failure
@@ -272,6 +288,30 @@ public class Page2 extends PageFragment {
         part.setTranslationY(y);
     }
 
+    //Large fonts can need more height than the consumption, the power and the speed of the motor have
+    private void limitConsumption() {
+        ViewGroup column = (ViewGroup) view(R.id.avg_2).getParent();
+        int height = 0;
+        for (int i = 0; i < column.getChildCount(); i++) {
+            TextView line = (TextView) column.getChildAt(i);
+            Paint.FontMetricsInt font = line.getPaint().getFontMetricsInt();
+            height += font.bottom - font.top + ((ViewGroup.MarginLayoutParams) line.getLayoutParams()).topMargin;
+        }
+        if (consumptionLimited || height <= column.getHeight()) return;
+        consumptionLimited = true;
+        for (int i = 0; i < column.getChildCount(); i++) limitTextSize((TextView) column.getChildAt(i));
+    }
+
+    private void measureDashboard() {
+        View dashboard = view(R.id.contemprog2);
+        measuredWidth = dashboard.getWidth();
+        measuredHeight = dashboard.getHeight();
+        size = Math.min(measuredWidth, measuredHeight);
+        //in portrait the symbol of the high voltage battery and the consumption are below the cruise control
+        boolean above = measuredWidth == getView().getWidth();
+        if (above) size = Math.min(size, (int) (batterySymbolTop() / CRUISE_END * DASHBOARD_SIZE));
+    }
+
     //the views have a fixed size in px at the top centre
     private void scaleDashboard() {
         float scale = size / DASHBOARD_SIZE;
@@ -304,6 +344,8 @@ public class Page2 extends PageFragment {
         float textY = scale * 103f + growth / 18.2f;
         place(R.id.soc_2, scale, scale * -50f, textY);
         place(R.id.range_2, scale, scale * 56f, textY);
+        //9 px high
+        place(R.id.pedals_2, scale, 0f, scale * 138.5f - 4.5f);
         //12 px high
         place(R.id.cruise_2, scale, 0f, cruiseCentre(scale) - 6f);
 
@@ -312,17 +354,21 @@ public class Page2 extends PageFragment {
         scaled = true;
     }
 
-    //y in the dashboard: halfway between the bar and the symbol of the high voltage battery. In landscape the
-    //symbol is not below the bar, there it is the small space above the average speed.
+    //y in the dashboard: halfway between the state of charge and the symbol of the high voltage battery, but below
+    //the pedals. In landscape the symbol is not below them, there it is the small space above the average speed.
     private float cruiseCentre(float scale) {
         float barEnd = scale * 125f;
+        return Math.max(scale * 149.5f, (barEnd + batterySymbolTop()) / 2f);
+    }
+
+    //y in the dashboard
+    private float batterySymbolTop() {
         int[] dashboard = new int[2];
         int[] battery = new int[2];
         view(R.id.contemprog2).getLocationInWindow(dashboard);
         view(R.id.baticon_2).getLocationInWindow(battery);
         //the picture does not fill the height of its view
-        float symbol = battery[1] - dashboard[1] + 0.15f * view(R.id.baticon_2).getHeight();
-        return symbol > barEnd + scale * 12f ? (barEnd + symbol) / 2f : scale * 131f;
+        return battery[1] - dashboard[1] + 0.15f * view(R.id.baticon_2).getHeight();
     }
 
     private void moveNeedle() {
@@ -368,7 +414,13 @@ public class Page2 extends PageFragment {
         public void run() {
             drawSpeed();
             moveNeedle();
-            if (size > 0 && !scaled) scaleDashboard();
+            if (!scaled) {
+                measureDashboard();
+                if (size > 0) {
+                    limitConsumption();
+                    scaleDashboard();
+                }
+            }
             if (pageVisible && scaled) drawNeedle();
             handler.postDelayed(timedTask, FRAME_TIME);
         }

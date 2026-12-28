@@ -60,6 +60,8 @@ public class KangooSignalsTest {
         sample("22200E", "0462200E01AAAAAA", 225, 1);
         sample("222050", "056220501388AAAA", 223, 5000);
         sample("222C2C", "04622C2C01AAAAAA", 227, 1);
+        sample("22202E", "0562202E026CAAAA", 233, 620);
+        sample("22200F", "0462200FF4AAAAAA", 234, 4);
         sample("223452", "04623452FFAAAAAA", 226, 1);
         sample("22204C", "0462204CFCAAAAAA", 230, 4);
         sample("222035", "046220355AAAAAAA", 228, 90);
@@ -77,8 +79,28 @@ public class KangooSignalsTest {
         sample("2181", "1015618156463146" + "2157305A45433132" + "2233343536373811" + "2311AAAAAAAAAAAA",
                 183, 'V', 182, 0x46314657, 181, 0x305A4543, 180, 0x31323334, 179, 0x35363738);
 
+        //journal: the ten values of a list, then the reasons with bits that have no meaning
+        sample("223375", "1008623375F8F900" + "210C04AAAAAAAAAA", 811, 0, 812, 1, 813, 0, 814, 4, 815, 4);
+        journal("2233D4", 3, 0, 0);
+        journal("2233D5", 1, 1, 0xFC);
+        journal("2233D6", 1, 2, 0xFC);
+        journal("2233D7", 2, 3, 0);
+        journal("2233D8", 1, 4, 0);
+        journal("2233D9", 2, 5, 0);
+        journal("223411", 3, 6, 0);
+        journal("223412", 2, 7, 0);
+        journal("223413", 2, 8, 0);
+        journal("223414", 2, 9, 0);
+        journal("223416", 2, 10, 0);
+
+        sample("222006", "0662200600B298AA", 296, 45720);
+
+        //TDB
+        sample("2118", "05611800B26EAAAA", 119, 45678);
+        sample("2119", "0461192EE0AAAAAA", 235, 12000);
+        sample("211A", "03611A07AAAAAAAA", 236, 7);
+
         //PEB
-        sample("222006", "06622006017FDEAA", 119, 98270);
         sample("22300E", "0562300E2F80AAAA", 199, 12160);
         sample("223013", "056230130640AAAA", 184, 1600);
         sample("223018", "056230180A40AAAA", 160, 2624);
@@ -101,6 +123,18 @@ public class KangooSignalsTest {
         sample("2107", "101A6107F8040201" + "2100000000000000" + "2200000000000000" + "2300000000000FAA", shunts);
     }
 
+    //0 to 3, 0 to 3, ... The unused bits are set.
+    private static void journal(String request, int bytes, int list, int unused) {
+        StringBuilder data = new StringBuilder("62" + request.substring(2));
+        int[] expected = new int[20];
+        for (int i = 0; i < 10; i++) {
+            data.append(String.format(Locale.US, "%0" + 2 * bytes + "X", i % 4 | unused));
+            expected[2 * i] = 701 + 10 * list + i;
+            expected[2 * i + 1] = i % 4;
+        }
+        sample(request, frames(data, 3 + 10 * bytes), expected);
+    }
+
     private static int[] cellValues(int first, int count) {
         int[] values = new int[2 * count];
         for (int i = 0; i < count; i++) {
@@ -114,6 +148,10 @@ public class KangooSignalsTest {
         StringBuilder data = new StringBuilder("61" + request.substring(2));
         for (int i = 0; i < count; i++) data.append(String.format(Locale.US, "0F%02X", first + i));
         while (data.length() < 2 * length) data.append("11");
+        return frames(data, length);
+    }
+
+    private static String frames(StringBuilder data, int length) {
         while ((data.length() - 12) % 14 != 0) data.append("AA");
         StringBuilder frames = new StringBuilder(String.format(Locale.US, "10%02X", length));
         frames.append(data.substring(0, 12));
@@ -177,20 +215,28 @@ public class KangooSignalsTest {
             table.add(r.ecu + " " + r.data + " " + r.minLength + " " + r.minFrames() + " " + r.cycle);
         }
         assertEquals(Arrays.asList(
-                "EVC 222050 5 1 ALWAYS", "EVC 222C2C 4 1 ALWAYS",
+                "EVC 222050 5 1 ALWAYS", "EVC 222C2C 4 1 ALWAYS", "EVC 22202E 5 1 ALWAYS",
+                "EVC 22200F 4 1 ALWAYS",
                 "PEB 22301C 4 1 ALWAYS", "PEB 22301D 5 1 ALWAYS",
                 "PEB 22300E 5 1 ALWAYS",
                 "EVC 22200E 4 1 SECOND", "EVC 223452 4 1 SECOND",
                 "EVC 22204C 4 1 SECOND", "EVC 222035 4 1 SECOND",
                 "LBC 2101 53 8 SECOND", "LBC 2103 35 6 SECOND",
                 "EVC 22332C 4 1 FIVE_SECONDS",
-                "EVC 222006 6 1 TEN_SECONDS", "EVC 2233DC 6 1 TEN_SECONDS", "EVC 2233DD 6 1 TEN_SECONDS",
+                "EVC 2233DC 6 1 TEN_SECONDS", "EVC 2233DD 6 1 TEN_SECONDS",
                 "EVC 2233DE 7 1 TEN_SECONDS", "EVC 223347 4 1 TEN_SECONDS",
-                "PEB 223013 5 1 TEN_SECONDS", "EVC 22336C 5 1 TEN_SECONDS",
+                "PEB 223013 5 1 TEN_SECONDS", "EVC 22336C 5 1 TEN_SECONDS", "TDB 2118 5 1 TEN_SECONDS",
+                "EVC 222006 6 1 MINUTE",
                 "LBC 2104 16 3 MINUTE", "LBC 2161 24 4 MINUTE", "LBC 2166 10 2 MINUTE",
                 "LBC 2141 126 19 MINUTE", "LBC 2142 74 11 MINUTE", "LBC 2107 26 4 MINUTE",
                 "LBC 2180 26 4 MINUTE", "EVC 2181 21 4 MINUTE", "EVC 223307 4 1 MINUTE",
                 "EVC 22330C 4 1 MINUTE", "EVC 2233B1 4 1 MINUTE", "EVC 2233EE 5 1 MINUTE",
+                "EVC 223375 8 2 MINUTE",
+                "EVC 2233D4 33 5 TEN_MINUTES", "EVC 2233D5 13 2 TEN_MINUTES", "EVC 2233D6 13 2 TEN_MINUTES",
+                "EVC 2233D7 23 4 TEN_MINUTES", "EVC 2233D8 13 2 TEN_MINUTES", "EVC 2233D9 23 4 TEN_MINUTES",
+                "EVC 223411 33 5 TEN_MINUTES", "EVC 223412 23 4 TEN_MINUTES", "EVC 223413 23 4 TEN_MINUTES",
+                "EVC 223414 23 4 TEN_MINUTES", "EVC 223416 23 4 TEN_MINUTES",
+                "TDB 2119 4 1 TEN_MINUTES", "TDB 211A 3 1 TEN_MINUTES",
                 "PEB 223018 5 1 MINUTE", "PEB 22302B 5 1 MINUTE", "PEB 22302C 5 1 MINUTE"), table);
     }
 
@@ -226,8 +272,8 @@ public class KangooSignalsTest {
             for (KangooSignals.FrameSignal signal : frame.signals) assertTrue(events.add(signal.index + 100));
         }
         for (int event : events) {
-            assertTrue("event " + event, event >= 101 && event <= 294 || event >= 501 && event <= 596
-                    || event >= 601 && event <= 696);
+            assertTrue("event " + event, event >= 101 && event <= 299 && event != KangooSignals.Index.RANGE_DISPLAY + 100 || event >= 501 && event <= 596
+                    || event >= 601 && event <= 696 || event >= 701 && event <= 815);
         }
     }
 

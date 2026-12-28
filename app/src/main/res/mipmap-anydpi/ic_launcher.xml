@@ -4,7 +4,7 @@
     <background android:drawable="@color/launcher_background" />
     <foreground>
         <inset
-            android:drawable="@drawable/car_transporter"
+            android:drawable="@drawable/launcher_car"
             android:insetLeft="18%"
             android:insetTop="34%"
             android:insetRight="18%"

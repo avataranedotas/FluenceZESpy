@@ -59,8 +59,8 @@ body:
     id: app-version
     attributes:
       label: Version of the app
-      description: In the last row of the settings. Add "debug" if you use the debug build.
-      placeholder: 0.1.0-alpha.1
+      description: At the end of the settings. Add "debug" if you use the debug build.
+      placeholder: 0.2.0-alpha.2
     validations:
       required: true
   - type: input
@@ -104,6 +104,7 @@ body:
       label: Connection to the adapter
       options:
         - Bluetooth
+        - Bluetooth LE
         - WLAN
     validations:
       required: true

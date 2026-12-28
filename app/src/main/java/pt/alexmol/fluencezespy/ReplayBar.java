@@ -23,7 +23,7 @@ class ReplayBar {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Activity activity;
     private final View bar;
-    private final MarkedSeekBar seekBar;
+    private final TimelineSeekBar seekBar;
     private final TextView time;
     private final ImageButton play;
     private final TextView speed;
@@ -100,7 +100,7 @@ class ReplayBar {
         if (current != drive) {
             drive = current;
             seekBar.setMax(drive == null ? 1 : (int) drive.durationMillis());
-            seekBar.setMarks(drive == null ? null : drive.kickDowns());
+            seekBar.setTimeline(drive == null ? null : drive.timeline());
         }
         seekBar.setEnabled(drive != null);
         if (drive == null) {

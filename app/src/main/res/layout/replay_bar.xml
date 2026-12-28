@@ -8,15 +8,15 @@
     android:paddingTop="4dp"
     android:visibility="gone">
 
-    <pt.alexmol.fluencezespy.MarkedSeekBar
+    <pt.alexmol.fluencezespy.TimelineSeekBar
         android:id="@+id/replayPosition"
         android:layout_width="match_parent"
         android:layout_height="28dp"
+        android:background="@null"
         android:contentDescription="@string/replay_position"
-        android:progressBackgroundTint="#8d6e3f"
-        android:progressTint="#2e7d6e"
+        android:progressDrawable="@android:color/transparent"
         android:splitTrack="false"
-        android:thumbTint="#2e7d6e" />
+        android:thumb="@drawable/replay_handle" />
 
     <LinearLayout
         android:layout_width="match_parent"

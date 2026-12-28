@@ -26,7 +26,8 @@ import static org.junit.Assert.assertTrue;
 public class ScreensTest {
 
     private static final String[] SCREENS = {
-            "KangooValues", "PageFragment", "Page0", "Page1", "Page2", "BatteryVoltages", "MainActivity"};
+            "KangooValues", "PageFragment", "Page0", "Page1", "Page2", "Page3",
+            "BatteryVoltages", "JournalActivity", "MainActivity"};
 
     //without comments. Gradle runs the tests in the directory of the module.
     private static String source(String name) throws Exception {
@@ -75,12 +76,93 @@ public class ScreensTest {
         }
     }
 
+    private static String resource(String name) throws Exception {
+        return new String(Files.readAllBytes(new File("src/main/res/" + name).toPath()), StandardCharsets.UTF_8);
+    }
+
+    //a missing colour would only be noticed on the device, with some of the choices
+    @Test
+    public void everyChoiceHasTheColoursOfTheCar() throws Exception {
+        String values = resource("values/car_colours.xml");
+        Set<String> used = new TreeSet<String>();
+        for (String picture : new String[]{"car_maxi", "car_maxi_charging", "car_transporter", "car_transporter_charging"}) {
+            used.addAll(matches(resource("drawable/" + picture + ".xml"), "\\?attr/(\\w+)"));
+        }
+        assertTrue(used.contains("carBody") && used.contains("carRearWindow") && used.contains("carOutline"));
+
+        for (int i = 0; i < CarPicture.COLOURS; i++) {
+            for (String night : new String[]{"CarDay", "CarNight"}) {
+                Set<String> defined = new TreeSet<String>();
+                for (String style : new String[]{"CarBody" + i, "CarTint" + i % CarPicture.TINTS, night}) {
+                    Matcher matcher = Pattern.compile("(?s)<style name=\"" + style + "\">(.*?)</style>").matcher(values);
+                    assertTrue(style, matcher.find());
+                    defined.addAll(matches(matcher.group(1), "name=\"(\\w+)\""));
+                }
+                assertTrue(i + ": " + used, defined.containsAll(used));
+            }
+        }
+        for (String list : new String[]{"car_body_names", "car_body_colours", "car_tint_colours",
+                "car_body_styles", "car_tint_styles"}) {
+            Matcher matcher = Pattern.compile("(?s)name=\"" + list + "\">(.*?)</\\S*array>").matcher(values);
+            assertTrue(list, matcher.find());
+            assertEquals(list, list.contains("tint") ? CarPicture.TINTS : CarPicture.COLOURS, matcher.group(1).split("<item>").length - 1);
+        }
+        //the launcher does not know the theme
+        assertFalse(resource("drawable/launcher_car.xml").contains("?attr"));
+    }
+
+    @Test
+    public void carKeepsAColourForEachModel() {
+        CarPicture car = new CarPicture();
+        int blue = car.colour();
+        car.model = CarPicture.TRANSPORTER;
+        car.setColour(9);
+        car = CarPicture.fromState(car.state());
+        assertEquals(9, car.colour());
+        car.model = CarPicture.MAXI;
+        assertEquals(blue, car.colour());
+        assertEquals(3, CarPicture.choice(16, 16, 3));
+        assertEquals(3, CarPicture.choice(-1, 16, 3));
+    }
+
+    //their positions are used as numbers
+    @Test
+    public void serviceDatesHaveTheChoicesOfTheSettings() throws Exception {
+        String list = resource("values/strings.xml").split("name=\"service_lead_array\">")[1].split("</string-array>")[0];
+        String[] items = list.split("<item>");
+        assertEquals(ServiceDates.NEVER + 2, items.length);
+        assertTrue(items[ServiceDates.DEFAULT_LEAD + 1].startsWith("4 weeks or 1000 km"));
+        assertTrue(items[ServiceDates.NEVER + 1].startsWith("Never"));
+    }
+
+    @Test
+    public void newInstallationShowsALightBlueMaxi() throws Exception {
+        CarPicture car = new CarPicture();
+        assertEquals(CarPicture.MAXI, car.model);
+        assertEquals("Light blue", item("car_body_names", car.colour()));
+        assertEquals(7, car.tint + 1);
+    }
+
+    private static String item(String list, int position) throws Exception {
+        String values = resource("values/car_colours.xml");
+        String items = values.substring(values.indexOf("name=\"" + list + "\">"));
+        return items.split("<item>")[position + 1].split("</item>")[0];
+    }
+
     @Test
     public void screensUseNoNumbersAsIndex() throws Exception {
         for (String screen : SCREENS) {
             Set<String> numbers = matches(source(screen), "((?:raw|values|valoresmemorizados)\\s*\\[\\s*\\d+)");
             assertEquals(screen, new TreeSet<String>(), numbers);
         }
+    }
+
+    //After a rotation the state of the first view is restored, which fails if it is of another class
+    @Test
+    public void journalHasTheSameRootInBothOrientations() throws Exception {
+        String create = source("Page3").split("public View onCreateView")[1].split("@Override")[0];
+        Set<String> returned = matches(create, "return (.+?);");
+        assertEquals("[root]", returned.toString());
     }
 
     private static void assertIds(String screen, String... layouts) throws Exception {

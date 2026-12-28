@@ -129,4 +129,57 @@ public class DriveStatisticsTest {
         assertEquals(0.0, car.maxTractionPower(), DELTA);
         assertEquals(0.0, car.maxRegeneration(), DELTA);
     }
+
+    @Test
+    public void comparesTheTwoOdometers() {
+        assertEquals(0, car.odometerOffset());
+        set(Index.ODOMETER, 45678, 0);
+        set(Index.EVC_ODOMETER, 45720, 5);
+        assertEquals(42, car.odometerOffset());
+
+        //one of them has already counted the next kilometre
+        set(Index.EVC_ODOMETER, 45721, 10);
+        assertEquals(42, car.odometerOffset());
+        set(Index.ODOMETER, 45679, 60);
+        set(Index.EVC_ODOMETER, 45720, 61);
+        assertEquals(42, car.odometerOffset());
+
+        //another instrument cluster
+        set(Index.ODOMETER, 45800, 120);
+        set(Index.EVC_ODOMETER, 45721, 121);
+        assertEquals(-79, car.odometerOffset());
+    }
+
+    @Test
+    public void comparesOnlyOdometersOfTheSameTime() {
+        //stored, but not read since the update of the app
+        values[Index.ODOMETER] = 45720;
+        set(Index.EVC_ODOMETER, 45720, 0);
+        assertEquals(KangooValues.UNKNOWN, values[Index.ODOMETER_OFFSET]);
+        //the cluster has stopped answering
+        set(Index.ODOMETER, 45678, 0);
+        set(Index.EVC_ODOMETER, 45760, DriveStatistics.MAX_ODOMETER_AGE + 1);
+        assertEquals(KangooValues.UNKNOWN, values[Index.ODOMETER_OFFSET]);
+        //no valid value
+        set(Index.ODOMETER, 0, 100);
+        set(Index.EVC_ODOMETER, 45760, 101);
+        assertEquals(KangooValues.UNKNOWN, values[Index.ODOMETER_OFFSET]);
+        set(Index.ODOMETER, 45718, 110);
+        set(Index.EVC_ODOMETER, 0xFFFFFF, 111);
+        assertEquals(KangooValues.UNKNOWN, values[Index.ODOMETER_OFFSET]);
+        set(Index.EVC_ODOMETER, 45760, 112);
+        assertEquals(42, car.odometerOffset());
+    }
+
+    //version 0.1.0 had another counter there
+    @Test
+    public void forgetsAnOdometerWithoutTime() {
+        values[Index.ODOMETER] = 45678;
+        DriveStatistics.removeOldOdometer(values);
+        assertEquals(KangooValues.UNKNOWN, values[Index.ODOMETER]);
+
+        set(Index.ODOMETER, 45678, 0);
+        DriveStatistics.removeOldOdometer(values);
+        assertEquals(45678, values[Index.ODOMETER]);
+    }
 }

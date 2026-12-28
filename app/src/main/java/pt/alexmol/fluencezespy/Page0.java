@@ -46,6 +46,10 @@ public class Page0 extends PageFragment {
         View v = inflate(inflater, R.layout.section0, R.layout.section0_land,
                 R.layout.section0_noite, R.layout.section0_land_noite);
 
+        //they are close together at the symbol of the health
+        int[] texts = {R.id.batkm_0, R.id.totalkwh_0, R.id.health_0, R.id.ah_0};
+        for (int id : texts) limitTextSize(v.findViewById(id));
+
         //opens the cell voltages
         v.findViewById(R.id.buttonbatterycell).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -103,6 +107,8 @@ public class Page0 extends PageFragment {
         setText(R.id.cellmed_0, KangooValues.text(car.meanCell(), 3, ""));
         setText(R.id.cellmin_0, KangooValues.text(car.lowestCell(), 3, ""));
         setText(R.id.dif_0, "Dif:" + KangooValues.text(car.cellDifference(), 0, "mV"));
+        setLevel(R.id.cellmin_0, false, CellAlarm.isActive(CellWarning.Kind.LOW_CELL));
+        setLevel(R.id.dif_0, false, CellAlarm.isActive(CellWarning.Kind.DIFFERENCE));
 
         //only useful if the highest cell is below 3.71 V
         setText(R.id.jv_0, "JV:" + KangooValues.text(car.judgementVoltage(), 3, ""));

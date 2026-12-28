@@ -1,6 +1,7 @@
 package pt.alexmol.fluencezespy;
 
 import android.graphics.Color;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.TextView;
@@ -8,12 +9,12 @@ import android.widget.TextView;
 import androidx.fragment.app.Fragment;
 
 /**
- * What the three pages have in common. Each page has four layouts with the same ids: portrait and
+ * What the pages have in common. Each page but the journal has four layouts with the same ids: portrait and
  * landscape, by day and by night.
  */
 abstract class PageFragment extends Fragment {
 
-    //all three pages on one screen
+    //three pages on one screen
     static boolean isTabletMode() {
         return MainActivity.TABLET ^ MainActivity.reverseModeMain;
     }
@@ -34,6 +35,13 @@ abstract class PageFragment extends Fragment {
     void setText(int id, String text) {
         TextView view = view(id);
         view.setText(text);
+    }
+
+    //for texts in a small space: they do not grow with the size of the fonts in the settings of the device
+    //Only once for each view
+    static void limitTextSize(TextView view) {
+        float fontScale = view.getResources().getConfiguration().fontScale;
+        if (fontScale > 1f) view.setTextSize(TypedValue.COMPLEX_UNIT_PX, view.getTextSize() / fontScale);
     }
 
     //the view keeps its space when it is hidden

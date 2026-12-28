@@ -19,6 +19,7 @@ import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
 import android.text.Html;
 import android.util.DisplayMetrics;
+import android.view.MotionEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.WindowManager;
@@ -50,9 +51,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     static boolean reverseModeMain = false;
 
     //the car on the page "General", the positions in R.array.car_array
-    static final int CAR_TRANSPORTER = 0;
-    static final int CAR_MAXI = 1;
-    static int carModel = CAR_MAXI;
+    static CarPicture car = new CarPicture();
 
     static boolean SimplePointerModeMain = false;
     public static int ELMREADY = 0;
@@ -60,11 +59,15 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     public static int[] valoresmemorizados;
     public static short[] tensoesdascelulas;
     public static boolean[] shuntscelulas;
+    //see Journal
+    static int[] journal;
     //where the values come from, see ElmSimulation.source(). Only those of the car (null) are stored.
     private static String valuesSource;
     private static final int SAVE_INTERVAL = 60000;     //ms
     private static long savedAt = 0;
     private ReplayBar replayBar = null;
+    private ReminderBar reminderBar;
+    private CellWarningBar cellWarningBar;
     public static int smallestwidthdp;
     public static float densidade;
     public static boolean TABLET = false;
@@ -91,6 +94,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     static final int PAGE_BATTERY = 0;
     static final int PAGE_GENERAL = 1;
     static final int PAGE_DRIVING = 2;
+    static final int PAGE_JOURNAL = 3;
 
     public static int tipounidades = 0;
 
@@ -158,6 +162,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     //  100 to 299: raw value of the index (event - 100), see KangooSignals.Index
     //  501 to 596: voltage of the cells 1 to 96, mV
     //  601 to 696: shunt of the cells 1 to 96, 1 = active
+    //  701 to 815: raw values of the Journal
 
 
     @Override
@@ -210,12 +215,15 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         //evento actualização de páginas
         if (event.getResult()[0] == 3 && event.getResult()[1]==0 ) {
             actualizarpaginas(valoresmemorizados);
+            reminderBar.onNewValues();
         }
 
 
         //evento chamar janela de ligar bluetooth
         if (event.getResult()[0]==4 && event.getResult()[1]==0 ) {
             Intent enableBtIntent = new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE);
+            //BTELMAsyncTask only sends this event with the permission
+            //noinspection MissingPermission
             startActivityForResult(enableBtIntent, REQUEST_ENABLE_BT);
         }
 
@@ -264,6 +272,13 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         cell = number - KangooSignals.EVENT_CELL_SHUNT;
         if (cell >= 0 && cell < KangooSignals.CELLS) shuntscelulas[cell] = value == 1;
 
+        int entry = number - KangooSignals.EVENT_JOURNAL;
+        if (entry >= 0 && entry < Journal.SIZE) {
+            journal[entry] = value;
+            //only saved when it is complete
+            return;
+        }
+
         //the system may end the app at any time
         if (SystemClock.elapsedRealtime() - savedAt >= SAVE_INTERVAL) saveValues(instance);
     }
@@ -285,6 +300,18 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             }
 
             actualizarpaginas(valoresmemorizados);
+        }
+
+        //the state of the car leads to the refused starts
+        if (event.getResult() == 3004) {
+            if (allPagesShown) startActivity(JournalActivity.intent(this, true));
+            else {
+                Page3 page = (Page3) mSectionsPagerAdapter.getRegisteredFragment(PAGE_JOURNAL);
+                mViewPager.setCurrentItem(mSectionsPagerAdapter.positionOf(PAGE_JOURNAL));
+                //it may just have been created
+                if (page == null) page = (Page3) mSectionsPagerAdapter.getRegisteredFragment(PAGE_JOURNAL);
+                if (page != null) page.scrollToRefusals();
+            }
         }
     }
 
@@ -346,6 +373,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         valoresmemorizados = new int[200];
         tensoesdascelulas = new short[96];
         shuntscelulas = new boolean[96];
+        journal = Journal.empty();
 
 
 
@@ -364,7 +392,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         noite = settings.getBoolean("night", false);
         applyAutomaticNightMode(this);
         tipounidades = settings.getInt("tipounidades",0);
-        carModel = settings.getInt("carmodel", CAR_MAXI);
+        car = CarPicture.load(settings);
 
 
         // Check whether we're recreating a previously destroyed instance
@@ -373,6 +401,9 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             valoresmemorizados = savedInstanceState.getIntArray("matriz");
             tensoesdascelulas = savedInstanceState.getShortArray("celulas");
             shuntscelulas = savedInstanceState.getBooleanArray("shunts");
+            journal = savedInstanceState.getIntArray("journal");
+            //saved by an older version
+            if (journal == null) journal = Journal.empty();
             ecran = savedInstanceState.getInt("ecranactual");
             valuesSource = savedInstanceState.getString("source");
 
@@ -381,6 +412,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             valuesSource = ElmSimulation.source(this);
             loadValues();
         }
+        DriveStatistics.removeOldOdometer(valoresmemorizados);
 
         keepPage = false;
 
@@ -424,6 +456,8 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             else setContentView(R.layout.main_act_land);
         }
         EdgeToEdgeHelper.apply(this);
+        reminderBar = new ReminderBar(this);
+        cellWarningBar = new CellWarningBar(this);
         if (ElmSimulation.AVAILABLE) replayBar = new ReplayBar(this);
 
 
@@ -451,7 +485,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
 
 
-            // Create the adapter that will return a fragment for each of the three
+            // Create the adapter that will return a fragment for each of the four
             // primary sections
             // of the app.
             mSectionsPagerAdapter = new MyPagerAdapter(this, this,
@@ -516,6 +550,8 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
         updateValuesSource();
         if (replayBar != null) replayBar.onResume();
+        reminderBar.onResume();
+        cellWarningBar.onResume();
 
         //informa a tarefa que não está em pausa
         BTELMAsyncTask.setPausaMain(false);
@@ -587,6 +623,11 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         else {
             startElm();
             sair = false;
+
+            //the choice may have been changed in the settings
+            invalidateOptionsMenu();
+            UpdateCheck.setListener(MainActivity::refresca);
+            UpdateCheck.checkAtStart(this);
         }
 
 
@@ -673,6 +714,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         Arrays.fill(valoresmemorizados, KangooValues.UNKNOWN);
         Arrays.fill(tensoesdascelulas, Short.MAX_VALUE);
         Arrays.fill(shuntscelulas, false);
+        Arrays.fill(journal, KangooValues.UNKNOWN);
         if (valuesSource == null) {
             SharedPreferences settings = getSharedPreferences("pt.alexmol.fluencezespy.settings", 0);
             for (int i = 0; i < valoresmemorizados.length; i++) {
@@ -682,6 +724,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
                 tensoesdascelulas[i] = (short) settings.getInt("tensoesdascelulas" + i, Short.MAX_VALUE);
                 shuntscelulas[i] = settings.getBoolean("shunts" + i, false);
             }
+            for (int i = 0; i < journal.length; i++) journal[i] = settings.getInt("journal" + i, KangooValues.UNKNOWN);
         }
         //by default the range of the car
         if (valoresmemorizados[Index.RANGE_DISPLAY] == KangooValues.UNKNOWN) {
@@ -701,6 +744,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             editor.putInt("tensoesdascelulas" + i, tensoesdascelulas[i]);
             editor.putBoolean("shunts" + i, shuntscelulas[i]);
         }
+        for (int i = 0; i < journal.length; i++) editor.putInt("journal" + i, journal[i]);
         editor.apply();
     }
 
@@ -709,12 +753,26 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
     protected void onStop() {
         super.onStop();
         saveValues(this);
+        //the distance to the service may have changed
+        ServiceReminder.schedule(this);
+    }
+
+    //null if this version does not have it
+    private final SignalOriginTip originTip = SignalOriginTip.create(this);
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (originTip != null) originTip.onTouch(event);
+        return super.dispatchTouchEvent(event);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        if (originTip != null) originTip.hide();
         if (replayBar != null) replayBar.onPause();
+        reminderBar.onPause();
+        cellWarningBar.onPause();
 
 
         //desligar HSM
@@ -731,6 +789,7 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
         savedInstanceState.putIntArray("matriz", valoresmemorizados);
         savedInstanceState.putShortArray("celulas", tensoesdascelulas);
         savedInstanceState.putBooleanArray("shunts", shuntscelulas);
+        savedInstanceState.putIntArray("journal", journal);
 
         savedInstanceState.putInt("ecranactual", ecran);
         savedInstanceState.putString("source", valuesSource);
@@ -774,10 +833,17 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
         //mostrar os botões de ligado e desligado
         MenuItem ligado = menu.findItem(R.id.connected_yes);
+        //the phone view has a page for it
+        menu.findItem(R.id.action_journal).setVisible(allPagesShown);
         MenuItem desligado = menu.findItem(R.id.connected_no);
         MenuItem aviso = menu.findItem(R.id.connected_elm);
         MenuItem hsm_branco = menu.findItem(R.id.hsm_icon_white);
         MenuItem hsm_azul = menu.findItem(R.id.hsm_icon_blue);
+
+        if (UpdateCheck.isToBeShown(this)) {
+            menu.findItem(R.id.action_settings).setIcon(R.drawable.ic_settings_update)
+                    .setTitle(R.string.action_settings_update);
+        }
 
         //ELMREADY é também actualizado pela task via métodos verde,amarelo e vermelho
 
@@ -837,6 +903,11 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             return true;
         }
 
+
+        if (id == R.id.action_journal) {
+            startActivity(JournalActivity.intent(this, false));
+            return true;
+        }
 
         if ((id == R.id.action_exit) ){
 
@@ -1007,6 +1078,12 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
 
                 if (fragmentoy0 != null) {
                     fragmentoy0.actpag0(arrayd);
+                }
+
+                Page3 fragmentoy3 = (Page3) mSectionsPagerAdapter.getRegisteredFragment(PAGE_JOURNAL);
+
+                if (fragmentoy3 != null) {
+                    fragmentoy3.actpag3(journal);
                 }
 
             } catch (Exception e) {

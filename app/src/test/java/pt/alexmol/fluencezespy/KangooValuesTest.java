@@ -184,6 +184,13 @@ public class KangooValuesTest {
         assertEquals(35.0, car.heatWaterTemperature(), DELTA);
         raw[Index.EXTERNAL_TEMPERATURE] = 255;
         assertUnknown(car.externalTemperature());
+        //not measured yet, not -40 degC
+        raw[Index.EXTERNAL_TEMPERATURE] = 0;
+        raw[Index.HEAT_WATER_TEMPERATURE] = 0;
+        assertUnknown(car.externalTemperature());
+        assertUnknown(car.heatWaterTemperature());
+        raw[Index.EXTERNAL_TEMPERATURE] = 1;
+        assertEquals(-39.0, car.externalTemperature(), DELTA);
     }
 
     @Test
@@ -294,6 +301,13 @@ public class KangooValuesTest {
         assertEquals("A?S", car.characters(Index.LBC_SUPPLIER, 3));
         raw[Index.QUICK_DROPS] = 16383;
         assertEquals("0", car.quickDrops());
+        //the first battery counts as well
+        raw[Index.QUICK_DROPS] = 0;
+        assertEquals("0", car.quickDrops());
+        raw[Index.QUICK_DROPS] = 1;
+        assertEquals("0", car.quickDrops());
+        raw[Index.QUICK_DROPS] = 3;
+        assertEquals("2", car.quickDrops());
 
         assertEquals("100km", KangooValues.distanceText(100.0, 0, false));
         assertEquals("62mi", KangooValues.distanceText(100.0, 0, true));
@@ -343,5 +357,81 @@ public class KangooValuesTest {
         raw[Index.START_REFUSAL] = 4;
         raw[Index.INVERTER_ACTIVATION] = 1;
         assertEquals("", car.startRefusal());           //ready to drive
+    }
+
+    @Test
+    public void acceleratorNeedsTheKeyAndAPlausibleValue() {
+        int[] raw = new int[200];
+        Arrays.fill(raw, KangooValues.UNKNOWN);
+        KangooValues car = new KangooValues(raw);
+        raw[Index.KEY_STATE] = 1;
+        assertEquals(Double.NaN, car.accelerator(), 0.0);
+        raw[Index.ACCELERATOR] = 0;
+        assertEquals(0.0, car.accelerator(), 0.001);
+        raw[Index.ACCELERATOR] = 1000;
+        assertEquals(100.0, car.accelerator(), 0.001);
+        raw[Index.ACCELERATOR] = 65535;
+        assertEquals(Double.NaN, car.accelerator(), 0.0);
+        raw[Index.ACCELERATOR] = 500;
+        raw[Index.KEY_STATE] = 0;
+        assertEquals(Double.NaN, car.accelerator(), 0.0);
+    }
+
+    @Test
+    public void brakeIsOnlyPressedOrReleased() {
+        int[] raw = new int[200];
+        Arrays.fill(raw, KangooValues.UNKNOWN);
+        KangooValues car = new KangooValues(raw);
+        raw[Index.KEY_STATE] = 1;
+        assertEquals(KangooValues.Brake.UNKNOWN, car.brake());
+        raw[Index.BRAKE_PEDAL] = 1;
+        assertEquals(KangooValues.Brake.RELEASED, car.brake());
+        raw[Index.BRAKE_PEDAL] = 2;
+        assertEquals(KangooValues.Brake.PRESSED, car.brake());
+        raw[Index.BRAKE_PEDAL] = 4;
+        assertEquals(KangooValues.Brake.PRESSED, car.brake());
+        raw[Index.BRAKE_PEDAL] = 0;
+        assertEquals(KangooValues.Brake.UNKNOWN, car.brake());
+        //without the key the switches have been wrong
+        raw[Index.BRAKE_PEDAL] = 2;
+        raw[Index.KEY_STATE] = 0;
+        assertEquals(KangooValues.Brake.UNKNOWN, car.brake());
+    }
+
+    @Test
+    public void coastingNeedsSpeedAndNearlyNoPower() {
+        int[] raw = new int[200];
+        Arrays.fill(raw, KangooValues.UNKNOWN);
+        KangooValues car = new KangooValues(raw);
+        assertFalse(car.isCoasting());
+        raw[Index.KEY_STATE] = 1;
+        raw[Index.VEHICLE_SPEED] = 3000;
+        raw[Index.DC_HIGH_VOLTAGE] = 400 * 32;
+        assertFalse(car.isCoasting());                  //power unknown
+        raw[Index.POWER_TRAIN_CURRENT] = 2 * 16;        //0.8 kW
+        assertTrue(car.isCoasting());                   //also if the brake is unknown
+        raw[Index.POWER_TRAIN_CURRENT] = -2 * 16;
+        assertTrue(car.isCoasting());
+        raw[Index.POWER_TRAIN_CURRENT] = 3 * 16;        //1.2 kW
+        assertFalse(car.isCoasting());
+        raw[Index.POWER_TRAIN_CURRENT] = -10 * 16;      //regeneration without a pedal
+        assertFalse(car.isCoasting());
+        raw[Index.POWER_TRAIN_CURRENT] = 0;
+        raw[Index.BRAKE_PEDAL] = 4;
+        assertFalse(car.isCoasting());
+        raw[Index.BRAKE_PEDAL] = 1;
+        assertTrue(car.isCoasting());
+        raw[Index.VEHICLE_SPEED] = 200;                 //nearly standing
+        assertFalse(car.isCoasting());
+        raw[Index.VEHICLE_SPEED] = 3000;
+        raw[Index.KEY_STATE] = 0;
+        assertFalse(car.isCoasting());
+    }
+
+    @Test
+    public void onlyMovesWithAPlausibleSpeed() {
+        assertTrue(KangooValues.isMoving(1));
+        assertTrue(KangooValues.isMoving(20000));
+        for (int speed : new int[]{0, -1, 20001, 0xFFFF, KangooValues.UNKNOWN}) assertFalse(KangooValues.isMoving(speed));
     }
 }

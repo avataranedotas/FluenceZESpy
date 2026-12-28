@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- the bottom has the space for the lines of TimelineItemView -->
+<pt.alexmol.fluencezespy.TimelineItemView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:drawableStart="?android:attr/listChoiceIndicatorSingle"
@@ -7,6 +8,8 @@
     android:gravity="center_vertical"
     android:minHeight="56dp"
     android:paddingStart="20dp"
+    android:paddingTop="8dp"
     android:paddingEnd="20dp"
+    android:paddingBottom="26dp"
     android:textColor="?android:attr/textColorPrimary"
     android:textSize="15sp" />

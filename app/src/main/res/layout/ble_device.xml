@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A row in the search for Bluetooth LE adapters -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="52dp"
+    android:orientation="horizontal"
+    android:paddingStart="24dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="4dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/bleRowName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#000000"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/bleRowHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#444444"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/bleRowSignal"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:gravity="bottom"
+        android:orientation="horizontal">
+
+        <View
+            android:id="@+id/bleBar1"
+            android:layout_width="4dp"
+            android:layout_height="6dp"
+            android:layout_marginStart="2dp"
+            android:background="#00796b" />
+
+        <View
+            android:id="@+id/bleBar2"
+            android:layout_width="4dp"
+            android:layout_height="10dp"
+            android:layout_marginStart="2dp"
+            android:background="#00796b" />
+
+        <View
+            android:id="@+id/bleBar3"
+            android:layout_width="4dp"
+            android:layout_height="14dp"
+            android:layout_marginStart="2dp"
+            android:background="#00796b" />
+
+        <View
+            android:id="@+id/bleBar4"
+            android:layout_width="4dp"
+            android:layout_height="18dp"
+            android:layout_marginStart="2dp"
+            android:background="#00796b" />
+    </LinearLayout>
+</LinearLayout>

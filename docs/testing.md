@@ -1,6 +1,6 @@
 # Help with testing
 
-So far the app was tested with one car, so every report from another Kangoo ZE helps, also "everything works". Read [Very important](../README.md#very-important) first.
+So far the app was only tested with very few cars, so every report from another Kangoo ZE helps, also "everything works". Read [Very important](../README.md#very-important) first.
 
 ## Safety
 
@@ -9,8 +9,8 @@ So far the app was tested with one car, so every report from another Kangoo ZE h
 
 ## What you need
 
-- A Renault Kangoo ZE (X61). So far the app was only tested with a car from before the facelift of 2013 (phase 1), so reports from phase 2 cars are very welcome. With the 33 kWh battery read [the section below](#33-kwh-battery) first.
-- An ELM327 adapter v1.4 or newer with Bluetooth classic or WLAN, see [Adapters](adapters.md)
+- A Renault Kangoo ZE (X61), [phase 1 or phase 2](#phase-1-or-phase-2). With the 33 kWh battery read [the section below](#33-kwh-battery) first.
+- An ELM327 adapter v1.4 or newer with Bluetooth classic, Bluetooth LE or WLAN, see [Adapters](adapters.md)
 - A phone or tablet with Android 8.0 or newer
 - The release version is enough, see [Download](../README.md#download).
 
@@ -22,12 +22,13 @@ So far the app was tested with one car, so every report from another Kangoo ZE h
 4. If you like, take a short drive or connect the charging cable, with the app open.
 5. Stop, then save the files with "Save or share diagnostic files" and "Latest day".
 
+If the icon stays yellow, use the debug version: switch the key on while parked, and with "Diagnostic data" on tap "Test connection" and then "Scan ECUs" in the [settings](settings.md#elm327-connection). A picture of the result and the files help to find the reason.
+
 ## What to compare
 
 | In the app | Compare with |
 |---|---|
-| Range, Dashboard SoC, average consumption | dashboard of the car |
-| Odometer | dashboard of the car. The app shows the counter of the vehicle controller, which can differ. |
+| Odometer, range, Dashboard SoC, average consumption | dashboard of the car |
 | Speed | speedometer, which may show a little more |
 | Outside temperature | display of the car |
 | Time until full, while charging | display of the car, if it shows it |
@@ -35,10 +36,11 @@ So far the app was tested with one car, so every report from another Kangoo ZE h
 
 These points are still open, so they help most:
 
-- Speed limiter: does the app show the set speed?
-- Cruise control: after the key was off for several minutes, does the app show "standby" without a speed until you set a new one?
-- Eco mode: does "ECO" stay visible during a kickdown?
-- An adapter with WLAN during a drive
+- Page General: do "Service (car)" and the months fit to the page about the next service in the trip computer of the car?
+- Journal: does a new charge appear after its end, with the right state of charge?
+- Battery Swaps: a car with a replaced battery
+- An adapter with WLAN on a longer drive
+- Any adapter with Bluetooth LE other than the WiCAN Pro
 - Android 17: layout, permission for the local network, "Run in background"
 - Adapters that are not in the [list](adapters.md#which-adapter)
 
@@ -46,13 +48,17 @@ These points are still open, so they help most:
 
 Open an [issue](https://github.com/TheSmartGerman/KangooZESpy/issues), in English or German, with:
 
-- Version of the app (last line of the settings), release or debug
+- Version of the app (at the end of the settings), release or debug
 - Device and Android version
-- Model of the adapter, Bluetooth or WLAN, and the version that "Test connection" shows
-- Car: model year, Transporter or Maxi, size of the battery, and whether the battery was replaced
+- Model of the adapter, Bluetooth, Bluetooth LE or WLAN, and the version that "Test connection" shows
+- Car: model year, [phase 1 or phase 2](#phase-1-or-phase-2), Transporter or Maxi, size of the battery, and whether the battery was replaced
 - What you did, what you expected and what the app showed, with the time
 
 **Issues are public.** The form also asks for the diagnostic files. They help most, but attach them only if you want to publish them, otherwise write that you have some. They contain for example the odometer and the times of your drives, see [What is in the files](diagnostic-data.md#what-is-in-the-files). Hide the vehicle identification number and the number plate in pictures. The page General shows the last four characters of the number.
+
+## Phase 1 or phase 2
+
+So far the app was only tested with a car from before the facelift of spring 2013 (phase 1). Reports from phase 2 cars are very welcome. [Model variants](variants.md#phase-1-or-phase-2) shows how to tell them apart: the position of the charging socket is the best sign.
 
 ## 33 kWh battery
 

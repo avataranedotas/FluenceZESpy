@@ -1,12 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Up to Android 11 the install time permission is enough -->
     <uses-permission
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
-    <!-- Runtime permission since Android 12. The app only uses paired devices, so BLUETOOTH_SCAN is not needed -->
+    <!-- Runtime permissions since Android 12. Only adapters with Bluetooth LE need BLUETOOTH_SCAN, to find them -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="31" />
+    <!-- The same up to Android 11, where the system only allows the search with the location -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_COARSE_LOCATION"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="30" />
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        android:required="false" />
     <!-- For adapters with WLAN. CHANGE_NETWORK_STATE is only needed for the type of ElmService -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -15,12 +39,20 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Runtime permission since Android 13 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" /> -->
+    <!-- The reminder of the service and inspection dates stays planned after a restart of the device -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- For ElmService, which keeps the connection in the background mode -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
+
+    <!-- The voice of the device speaks the warnings of the cells, visible since Android 11 only with this -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <supports-screens
         android:largeScreens="true"
@@ -64,10 +96,23 @@
                 android:name="android.support.PARENT_ACTIVITY"
                 android:value="pt.alexmol.fluencezespy.MainActivity" />
         </activity>
+        <activity
+            android:name=".JournalActivity"
+            android:exported="false"
+            android:label="@string/title_section3"
+            android:parentActivityName=".MainActivity" >
+            <meta-data
+                android:name="android.support.PARENT_ACTIVITY"
+                android:value="pt.alexmol.fluencezespy.MainActivity" />
+        </activity>
         <service
             android:name=".ElmService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <service
+            android:name=".ServiceReminder"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- Only for the ZIP file that the user shares from the settings -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -7,6 +7,8 @@ import androidx.fragment.app.FragmentPagerAdapter;
 import android.util.SparseArray;
 import android.view.ViewGroup;
 
+import java.util.Locale;
+
 /**
  * A FragmentPagerAdapter that returns a fragment corresponding to one of
  * the primary sections of the app.
@@ -14,7 +16,8 @@ import android.view.ViewGroup;
 class MyPagerAdapter extends FragmentPagerAdapter {
 
     //from left to right
-    private static final int[] PAGES = {MainActivity.PAGE_DRIVING, MainActivity.PAGE_GENERAL, MainActivity.PAGE_BATTERY};
+    private static final int[] PAGES = {MainActivity.PAGE_DRIVING, MainActivity.PAGE_GENERAL, MainActivity.PAGE_BATTERY,
+            MainActivity.PAGE_JOURNAL};
 
     private final MainActivity myPagerAdapter;
     //by page, not by position
@@ -38,6 +41,9 @@ class MyPagerAdapter extends FragmentPagerAdapter {
         }
         if (page == MainActivity.PAGE_DRIVING) {
             fragment = new Page2();
+        }
+        if (page == MainActivity.PAGE_JOURNAL) {
+            fragment = new Page3();
         }
 
         return fragment;
@@ -63,6 +69,8 @@ class MyPagerAdapter extends FragmentPagerAdapter {
                 return myPagerAdapter.getString(R.string.title_section1).toUpperCase();
             case MainActivity.PAGE_DRIVING:
                 return myPagerAdapter.getString(R.string.title_section2).toUpperCase();
+            case MainActivity.PAGE_JOURNAL:
+                return myPagerAdapter.getString(R.string.title_section3).toUpperCase(Locale.US);
         }
         return null;
     }
@@ -78,6 +86,11 @@ class MyPagerAdapter extends FragmentPagerAdapter {
     public void destroyItem(ViewGroup container, int position, Object object) {
         registeredFragments.remove(PAGES[position]);
         super.destroyItem(container, position, object);
+    }
+
+    int positionOf(int page) {
+        for (int i = 0; i < PAGES.length; i++) if (PAGES[i] == page) return i;
+        throw new IllegalArgumentException("No such page: " + page);
     }
 
     public Fragment getRegisteredFragment(int page) {

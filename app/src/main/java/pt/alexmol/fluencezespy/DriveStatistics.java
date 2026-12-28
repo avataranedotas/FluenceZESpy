@@ -4,8 +4,9 @@ import pt.alexmol.fluencezespy.KangooSignals.Index;
 
 /**
  * Values that the car does not provide: the highest powers and the average speed of a drive, when the trip
- * was reset, and whether the speed of the cruise control was set in this drive. A drive lasts as long as the key is on. The results are stored with the values of
- * the car, see KangooSignals.Index.
+ * was reset, whether the speed of the cruise control was set in this drive, and how far
+ * the two odometers are apart. A drive lasts as long as the key is on. The results are stored with the values of the
+ * car, see KangooSignals.Index.
  *
  * Uses no Android classes, so that it can be tested on the JVM.
  */
@@ -17,6 +18,8 @@ final class DriveStatistics {
     static final int MIN_DURATION = 10;
     //0.0001 km, below that the trip counts as just reset
     static final int NEW_TRIP = 7500;
+    //s, after that the two odometers do not belong together
+    static final int MAX_ODOMETER_AGE = 30;
     //kW, more is not plausible
     private static final double MAX_POWER = 100.0;
 
@@ -43,6 +46,12 @@ final class DriveStatistics {
                 break;
             case Index.POWER_TRAIN_CURRENT:
                 updatePower(values);
+                break;
+            case Index.ODOMETER:
+                values[Index.ODOMETER_TIME] = now;
+                break;
+            case Index.EVC_ODOMETER:
+                updateOdometerOffset(values, now);
                 break;
             default:
                 break;
@@ -92,6 +101,23 @@ final class DriveStatistics {
         if (duration < MIN_DURATION) return;
         double km = (distance - values[Index.DRIVE_START_DISTANCE]) / 10000.0;
         values[Index.AVERAGE_SPEED] = (int) Math.round(km / duration * 3600.0 * 10.0);
+    }
+
+    //Version 0.1.0 stored the counter of the EVC in the place of the odometer, without the time.
+    static void removeOldOdometer(int[] values) {
+        if (values[Index.ODOMETER_TIME] == UNKNOWN) values[Index.ODOMETER] = UNKNOWN;
+    }
+
+    private static void updateOdometerOffset(int[] values, int now) {
+        KangooValues car = new KangooValues(values);
+        if (values[Index.ODOMETER_TIME] == UNKNOWN || !KangooValues.isKnown(car.odometer())
+                || !KangooValues.isKnown(car.evcOdometer())) return;
+        int age = now - values[Index.ODOMETER_TIME];
+        if (age < 0 || age > MAX_ODOMETER_AGE) return;
+        int offset = values[Index.EVC_ODOMETER] - values[Index.ODOMETER];
+        int before = values[Index.ODOMETER_OFFSET];
+        //the counters do not change at the same moment, 1 km more or less says nothing
+        if (before == UNKNOWN || Math.abs(offset - before) > 1) values[Index.ODOMETER_OFFSET] = offset;
     }
 
     private static void updatePower(int[] values) {

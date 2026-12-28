@@ -33,10 +33,14 @@ class PermissionHelper {
     }
 
     // The system stops showing its own dialog after repeated denials, so offer the way to the app settings
-    static void showBluetoothDenied(final Activity activity) {
+    static void showBluetoothDenied(Activity activity) {
+        showDenied(activity, R.string.bt_permission_title, R.string.bt_permission_denied);
+    }
+
+    static void showDenied(final Activity activity, int title, int message) {
         new AlertDialog.Builder(activity)
-                .setTitle(R.string.bt_permission_title)
-                .setMessage(R.string.bt_permission_denied)
+                .setTitle(title)
+                .setMessage(message)
                 .setPositiveButton(R.string.bt_permission_open_settings, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int id) {

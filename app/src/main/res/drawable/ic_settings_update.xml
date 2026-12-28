@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The icon of the settings with a mark: there is a newer version of the app -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@mipmap/ic_settings" />
+    <item
+        android:width="15dp"
+        android:height="15dp"
+        android:gravity="top|right"
+        android:right="3dp"
+        android:top="3dp">
+        <shape android:shape="oval">
+            <solid android:color="#ff9800" />
+            <stroke
+                android:width="2dp"
+                android:color="#212121" />
+        </shape>
+    </item>
+</layer-list>

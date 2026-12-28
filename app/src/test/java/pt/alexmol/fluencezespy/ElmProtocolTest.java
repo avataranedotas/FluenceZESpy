@@ -27,7 +27,7 @@ import static org.junit.Assert.fail;
 public class ElmProtocolTest {
 
     //records the commands. The clock stands still at full acceleration: 50 km/h, 43 kW, 371.4 V
-    private static class TestElm extends SimulatedElmTransport {
+    static class TestElm extends SimulatedElmTransport {
 
         final List<String> commands = new ArrayList<String>();
 
@@ -55,14 +55,14 @@ public class ElmProtocolTest {
     }
 
     //records the events and messages, which go to the main thread in the app
-    private static class TestTask extends BTELMAsyncTask {
+    static class TestTask extends BTELMAsyncTask {
 
         final ElmTransport elm;
         final List<int[]> events = Collections.synchronizedList(new ArrayList<int[]>());
         final List<String> messages = Collections.synchronizedList(new ArrayList<String>());
         //so long that the speed is not read again within a cycle
         long speedInterval = 1000000L;
-        private volatile boolean stop = false;
+        volatile boolean stop = false;
 
         TestTask(ElmTransport elm) {
             super(new ContextWrapper(null), null); //its getString() returns null
@@ -128,10 +128,46 @@ public class ElmProtocolTest {
     @Before
     public void setUp() {
         BTELMAsyncTask.setPausaMain(false);
+        BTELMAsyncTask.backGroundMode = false;
     }
 
     private static TestTask runOneCycle(ElmTransport elm) {
         TestTask task = new TestTask(elm);
+        task.doInBackground();
+        return task;
+    }
+
+    //the first cycle and the next one, which reads what the first one leaves out
+    private static TestTask runTwoCycles(ElmTransport elm) {
+        return runPasses(elm, new ArrayList<List<String>>(), 2);
+    }
+
+    //also adds the commands of each pass, whether it was reported or not
+    private static TestTask runPasses(final ElmTransport elm, final List<List<String>> passes, final int count) {
+        TestTask task = new TestTask(elm) {
+            private int started = 0;
+            private int before = 0;
+
+            @Override
+            void publishProgress(int indice, int dado) {
+                super.publishProgress(indice, dado);
+                //the start of a pass
+                if (indice != 0 || dado != 21) return;
+                if (elm instanceof TestElm) {
+                    List<String> commands = ((TestElm) elm).commands;
+                    if (started > 0 && started <= count) {
+                        passes.add(new ArrayList<String>(commands.subList(before, commands.size())));
+                    }
+                    before = commands.size();
+                }
+                if (++started > count) stop = true;
+            }
+
+            @Override
+            boolean endOfCycle() {
+                return false;
+            }
+        };
         task.doInBackground();
         return task;
     }
@@ -155,9 +191,12 @@ public class ElmProtocolTest {
         runOneCycle(plain);
         TestElm logged = new TestElm();
         StringWriter text = new StringWriter();
-        TestTask task = runOneCycle(new LoggingElmTransport(logged, new ElmTrafficLog(text)));
-
+        runOneCycle(new LoggingElmTransport(logged, new ElmTrafficLog(text)));
         assertEquals(plain.commands, logged.commands);
+
+        logged = new TestElm();
+        text = new StringWriter();
+        TestTask task = runTwoCycles(new LoggingElmTransport(logged, new ElmTrafficLog(text)));
         assertValue(task, KangooSignals.Index.VIN_3 + KangooSignals.EVENT_OFFSET, 'S');
 
         List<String> sent = new ArrayList<String>();
@@ -172,7 +211,7 @@ public class ElmProtocolTest {
         assertTrue(text.toString().contains("< 0462200E"));
     }
 
-    //the first cycle, in which everything is read
+    //the first cycle, in which everything is read but the journal and the identification
     @Test
     public void sendsTheCommandsInOrder() {
         TestElm elm = new TestElm();
@@ -184,15 +223,17 @@ public class ElmProtocolTest {
             expected.add("atma");
         }
         String[] requests = {
-                "7E4 7EC 03222050", "7E4 7EC 03222C2C",
+                "7E4 7EC 03222050", "7E4 7EC 03222C2C", "7E4 7EC 0322202E", "7E4 7EC 0322200F",
                 "75A 77E 0322301C", "75A 77E 0322301D", "75A 77E 0322300E",
                 "7E4 7EC 0322200E", "7E4 7EC 03223452", "7E4 7EC 0322204C", "7E4 7EC 03222035",
                 "79B 7BB 022101", "79B 7BB 022103", "7E4 7EC 0322332C",
-                "7E4 7EC 03222006", "7E4 7EC 032233DC", "7E4 7EC 032233DD", "7E4 7EC 032233DE",
-                "7E4 7EC 03223347", "75A 77E 03223013", "7E4 7EC 0322336C",
+                "7E4 7EC 032233DC", "7E4 7EC 032233DD", "7E4 7EC 032233DE",
+                "7E4 7EC 03223347", "75A 77E 03223013", "7E4 7EC 0322336C", "743 763 022118",
+                "7E4 7EC 03222006",
                 "79B 7BB 022104", "79B 7BB 022161", "79B 7BB 022166", "79B 7BB 022141",
-                "79B 7BB 022142", "79B 7BB 022107", "79B 7BB 022180", "7E4 7EC 022181",
+                "79B 7BB 022142", "79B 7BB 022107",
                 "7E4 7EC 03223307", "7E4 7EC 0322330C", "7E4 7EC 032233B1", "7E4 7EC 032233EE",
+                "743 763 022119", "743 763 02211A",
                 "75A 77E 03223018", "75A 77E 0322302B", "75A 77E 0322302C"};
         String ecu = "";
         for (String request : requests) {
@@ -200,17 +241,77 @@ public class ElmProtocolTest {
             //the settings are only sent if they change
             if (!ecu.equals(parts[0])) expected.addAll(Arrays.asList("atcra" + parts[1], "atsh" + parts[0]));
             ecu = parts[0];
-            //the only long answer that does not come from the battery, whose flow control is set at the start
-            if (parts[2].equals("022181")) expected.add("atfcsh7E4");
             expected.add(parts[2]);
         }
         assertEquals(expected, elm.commands);
     }
 
-    private static final List<String> FAST_REQUESTS =
-            Arrays.asList("032220501", "03222C2C1", "0322301C1", "0322301D1", "0322300E1");
+    private static final List<String> POSTPONED = Arrays.asList("022180", "022181", "03223375",
+            "032233D4", "032233D5", "032233D6", "032233D7", "032233D8", "032233D9",
+            "03223411", "03223412", "03223413", "03223414", "03223416");
 
-    //the requests of the last of two reported cycles
+    //what hardly ever changes must not hold up the other values, but comes right after them, and only once
+    @Test
+    public void readsTheJournalAndTheIdentificationInTheSecondCycle() {
+        List<List<String>> passes = new ArrayList<List<String>>();
+        runPasses(new TestElm(), passes, 3);
+        assertEquals(3, passes.size());
+        for (String request : POSTPONED) assertFalse(request, passes.get(0).contains(request));
+        List<String> second = new ArrayList<String>(passes.get(1));
+        //the only long answer that does not come from the battery, whose flow control is set at the start
+        assertEquals("atfcsh7E4", second.get(second.indexOf("022181") - 1));
+        second.retainAll(POSTPONED);
+        assertEquals(POSTPONED, second);
+        for (String command : passes.get(2)) {
+            for (String request : POSTPONED) assertFalse(command, command.startsWith(request));
+        }
+        //the first two cycles together read everything
+        List<String> both = new ArrayList<String>(passes.get(0));
+        both.addAll(passes.get(1));
+        for (KangooSignals.Request request : KangooSignals.REQUESTS) {
+            assertTrue(request.data, count(both, request.data) > 0);
+        }
+    }
+
+    //the high speed mode leaves them out, they are read when it ends
+    @Test
+    public void readsWhatIsPostponedAfterTheHighSpeedMode() {
+        final TestElm car = new TestElm();
+        final List<List<String>> cycles = new ArrayList<List<String>>();
+        final boolean[] fast = {false};
+        TestTask task = new TestTask(car) {
+            private int started = 0;
+
+            @Override
+            void publishProgress(int indice, int dado) {
+                super.publishProgress(indice, dado);
+                if (indice != 0 || dado != 21) return;
+                started++;
+                if (started > 1) cycles.add(car.requests());
+                car.commands.clear();
+                //on after the first pass, off after the second one
+                if (started == 2) onBusEvent(new MainTaskResultEvent(6));
+                if (started == 3) onBusEvent(new MainTaskResultEvent(7));
+                if (started == 4) stop = true;
+            }
+
+            @Override
+            boolean endOfCycle() {
+                return false;
+            }
+        };
+        task.doInBackground();
+        for (String request : POSTPONED) {
+            assertFalse(request, cycles.get(0).contains(request));
+            assertFalse(request, cycles.get(1).contains(request));
+            assertTrue(request, cycles.get(2).contains(request));
+        }
+    }
+
+    private static final List<String> FAST_REQUESTS =
+            Arrays.asList("032220501", "03222C2C1", "0322202E1", "0322200F1", "0322301C1", "0322301D1", "0322300E1");
+
+    //the requests of the last reported cycle, after the first two passes, which read everything
     private static List<String> secondCycle(final boolean highSpeed, final long elapsed) {
         final TestElm car = new TestElm() {
             @Override
@@ -220,9 +321,11 @@ public class ElmProtocolTest {
         };
         TestTask task = new TestTask(car) {
             private boolean second = false;
+            private int passes = 0;
 
             @Override
             void publishProgress(int indice, int dado) {
+                if (indice == 0 && dado == 21) passes++;
                 //only the last one counts
                 if (second && indice == 0 && dado == 21) car.commands.clear();
                 super.publishProgress(indice, dado);
@@ -231,6 +334,7 @@ public class ElmProtocolTest {
             @Override
             boolean endOfCycle() {
                 if (second) return true;
+                if (passes < 2) return false;
                 second = true;
                 if (highSpeed) onBusEvent(new MainTaskResultEvent(6));
                 return false;
@@ -263,7 +367,7 @@ public class ElmProtocolTest {
 
         int slower = 0;
         for (String command : elm.requests()) {
-            if (command.matches("03(222050|222C2C|223452)1?")) slower = 0;
+            if (command.matches("03(222050|222C2C|22202E|22200F|223452)1?")) slower = 0;
             else slower++;
             //the three fast requests to the inverter are not interrupted
             assertTrue(command, slower <= 3);
@@ -360,6 +464,139 @@ public class ElmProtocolTest {
         assertValue(task, 223, 5000);
         assertValue(task, 113, 115778);
         assertValue(task, 197, 48 * 64);
+    }
+
+    private static List<String> clusterRequests(final String clusterAnswer) {
+        final List<String> requests = new ArrayList<String>();
+        TestElm elm = new TestElm() {
+            private String header = "";
+
+            @Override
+            String answer(String text) {
+                String answer = super.answer(text);
+                if (text.startsWith("atsh")) header = text.substring(4);
+                if (text.startsWith("at") || !header.equals("743")) return answer;
+                requests.add(text);
+                return clusterAnswer != null ? clusterAnswer : answer;
+            }
+        };
+        TestTask task = new TestTask(elm);
+        task.trafficLog = new ElmTrafficLog(new StringWriter());
+        task.doInBackground();
+        return requests;
+    }
+
+    //the other values must not wait for a cluster that does not answer
+    @Test
+    public void asksASilentClusterOnlyOnce() {
+        List<String> all = Arrays.asList("022118", "022119", "02211A", "02211C", "022113", "022111", "022110");
+        assertEquals(all, clusterRequests(null));
+        assertEquals(all, clusterRequests("037F2180AAAAAAAA\r\r>"));
+        assertEquals(Arrays.asList("022118"), clusterRequests("NO DATA\r\r>"));
+    }
+
+    //the logged requests of each cycle, with ten seconds but no minute between them
+    private static List<List<String>> loggedCycles(int count, final boolean highSpeed, final String silentHeader) {
+        final List<List<String>> cycles = new ArrayList<List<String>>();
+        final TestElm car = new TestElm() {
+            private String header = "";
+
+            @Override
+            String answer(String text) {
+                String answer = super.answer(text);
+                if (text.startsWith("atsh")) header = text.substring(4);
+                return !text.startsWith("at") && header.equals(silentHeader) ? "NO DATA\r\r>" : answer;
+            }
+        };
+        final int last = count;
+        TestTask task = new TestTask(car) {
+            @Override
+            boolean endOfCycle() {
+                cycles.add(car.requests());
+                car.commands.clear();
+                if (highSpeed) onBusEvent(new MainTaskResultEvent(6));
+                return cycles.size() >= last;
+            }
+        };
+        task.trafficLog = new ElmTrafficLog(new StringWriter());
+        task.doInBackground();
+        return cycles;
+    }
+
+    private static int count(List<String> requests, String data) {
+        int count = 0;
+        for (String request : requests) if (request.startsWith("0" + data.length() / 2 + data)) count++;
+        return count;
+    }
+
+    //the driving values must not wait for all of them at once
+    @Test
+    public void readsTheHistoryOnceAndOneByOne() {
+        List<KangooSignals.Request> once = new ArrayList<KangooSignals.Request>();
+        for (KangooSignals.Request request : KangooSignals.LOGGED_ONLY) {
+            if (request.cycle == KangooSignals.Cycle.ONCE) once.add(request);
+        }
+        assertEquals(4, once.size());
+        //only one cycle per second is reported, so there can be more than one pass between two of them
+        List<String> all = new ArrayList<String>();
+        for (List<String> cycle : loggedCycles(3, false, null)) all.addAll(cycle);
+        int previous = -1;
+        for (KangooSignals.Request request : once) {
+            assertTrue(request.data, count(all, request.data) <= 1);
+            for (int i = 0; i < all.size(); i++) {
+                if (!all.get(i).startsWith("03" + request.data)) continue;
+                if (previous >= 0) assertTrue(count(all.subList(previous, i), KangooSignals.KICK_DOWN.data) > 0);
+                previous = i;
+            }
+        }
+        assertEquals(1, count(all, once.get(0).data));
+        assertEquals(1, count(all, once.get(1).data));
+    }
+
+    //also without a log, but not again in the next cycles
+    @Test
+    public void readsTheJournalOfTheCar() {
+        TestTask task = runTwoCycles(new TestElm());
+        int[] values = Journal.empty();
+        for (int[] event : task.events) {
+            int position = event[0] - KangooSignals.EVENT_JOURNAL;
+            if (position >= 0 && position < Journal.SIZE) values[position] = event[1];
+        }
+        for (int value : values) assertTrue(value != KangooValues.UNKNOWN);
+        Journal journal = new Journal(values, 42);
+        assertEquals(45720.0, journal.odometer(0), 0.0);
+        assertEquals(45678.0, journal.dashboardOdometer(0), 0.0);
+        assertEquals(5.9, journal.energy(Journal.BATTERY_ENERGY, 0), 1e-9);
+        assertEquals(Arrays.asList("Charging cable plugged in", "Selector lever not in P"), journal.refusals());
+
+        for (String request : secondCycle(false, 10000L)) assertFalse(request, request.contains("2233D4"));
+    }
+
+    @Test
+    public void highSpeedModeLeavesOutTheLoggedRequests() {
+        List<String> second = loggedCycles(2, true, null).get(1);
+        assertFalse(second.isEmpty());
+        for (KangooSignals.Request request : KangooSignals.LOGGED_ONLY) {
+            assertEquals(request.data, 0, count(second, request.data));
+        }
+    }
+
+    //only the silent ECU is left out
+    @Test
+    public void asksASilentBodyControllerOnlyOnce() {
+        List<String> first = loggedCycles(1, false, "745").get(0);
+        assertEquals(0, count(first, "22FD02"));
+        assertEquals(1, count(first, "2118"));
+        assertEquals(1, count(loggedCycles(1, false, null).get(0), "22FD02"));
+    }
+
+    //also without the log, where the odometer is the only value of the cluster
+    @Test
+    public void asksASilentClusterOnlyOnceAMinute() {
+        List<List<String>> cycles = loggedCycles(2, false, "743");
+        assertEquals(1, count(cycles.get(0), "2118"));
+        assertEquals(0, count(cycles.get(0), "2119"));
+        assertEquals(0, count(cycles.get(1), "2118"));
     }
 
     //some adapters say OK to everything
@@ -488,6 +725,26 @@ public class ElmProtocolTest {
     @Test
     public void readsLessInHighSpeedMode() {
         assertEquals(FAST_REQUESTS, secondCycle(true, 10000L));
+    }
+
+    @Test
+    public void readsTheWatchedCellsInHighSpeedMode() {
+        List<String> expected = new ArrayList<String>(FAST_REQUESTS);
+        expected.add("0221036");
+        try {
+            //every five seconds, or every second after a limit was passed
+            CellAlarm.setWatching(true, false);
+            assertEquals(FAST_REQUESTS, secondCycle(true, 1000L));
+            CellAlarm.setWatching(true, true);
+            assertEquals(expected, secondCycle(true, 1000L));
+            assertFalse(CellAlarm.isWanted(false, false));
+            CellAlarm.setWatching(true, false);
+            assertFalse(CellAlarm.isWanted(true, false));
+            assertTrue(CellAlarm.isWanted(true, true));
+        }
+        finally {
+            CellAlarm.setWatching(false, false);
+        }
     }
 
     @Test
@@ -641,13 +898,14 @@ public class ElmProtocolTest {
         assertValue(task, 193, 0);          //insulation
         assertValue(task, 138, 5000);
         assertValue(task, 203, 48);         //heater
-        assertValue(task, 198, 0);
+        assertValue(task, 198, 1);          //battery swaps, with the first battery
         assertValue(task, 165, 58);         //external temperature
         assertValue(task, 159, 7765008);    //used energy, Wh
         assertValue(task, 206, 16008);
         assertValue(task, 222, 1000505);    //trip, 0.0001 km
 
         assertValue(task, 119, 45678);      //odometer
+        assertValue(task, 296, 45720);      //counter of the EVC
         assertValue(task, 199, 11885);      //voltage x32
         assertValue(task, 184, 25 * 64);
         assertValue(task, 160, 41 * 64);    //DC/DC, inverter, stator
@@ -677,7 +935,7 @@ public class ElmProtocolTest {
 
     @Test
     public void readsTheTexts() {
-        TestTask task = runOneCycle(new TestElm());
+        TestTask task = runTwoCycles(new TestElm());
 
         //in the order in which MainActivity shows the VIN
         assertEquals("SIMULATED00000001",
@@ -775,7 +1033,9 @@ public class ElmProtocolTest {
     @Test
     public void staysYellowAndSendsNoRequestsWithoutCanActivity() {
         TestElm elm = withoutFrames("1F8", "42E");
-        TestTask task = runOneCycle(elm);
+        TestTask task = new TestTask(elm);
+        task.askSilentCar = false;
+        task.doInBackground();
 
         assertEquals(Arrays.asList(0, 1), task.values(1));
         assertNull(task.value(178));
@@ -1053,5 +1313,220 @@ public class ElmProtocolTest {
         finally {
             server.close();
         }
+    }
+
+
+    //the smallest packets, and an interval as after a slow connection
+    @Test
+    public void readsEverythingOverBluetoothLe() {
+        TestElm direct = new TestElm();
+        TestTask expected = runOneCycle(direct);
+
+        TestElm elm = new TestElm();
+        FakeBleLink link = new FakeBleLink(elm, 20, 10);
+        TestTask task = new TestTask(new BleElmTransport(link));
+        task.ble = true;
+        task.doInBackground();
+
+        assertEquals(direct.commands, elm.commands);
+        for (int i = KangooSignals.EVENT_OFFSET; i < 700; i++) {
+            assertEquals("index " + i, expected.value(i), task.value(i));
+        }
+        assertEquals(20, link.longestReceived);
+    }
+
+    //trying again would lock some adapters
+    @Test
+    public void endsIfTheAdapterIsNotPaired() {
+        final int[] attempts = {0};
+        TestTask task = new TestTask(new TestElm() {
+            @Override
+            public void connect() throws IOException {
+                attempts[0]++;
+                throw new BlePairingException("The adapter is not paired");
+            }
+        });
+        task.doInBackground();
+        assertEquals(1, attempts[0]);
+    }
+
+
+    //****************************************************************************************
+    // A car without the frames 1F8 and 42E
+    //****************************************************************************************
+
+    static class CarWithoutFrames extends TestElm {
+
+        boolean asleep = false;
+        final List<String> missing = new ArrayList<String>(Arrays.asList("1F8", "42E"));
+
+        @Override
+        String broadcastFrame(String id) {
+            return asleep || missing.contains(id) ? null : super.broadcastFrame(id);
+        }
+    }
+
+    @Test
+    public void readsAllValuesOfACarWithoutTheUsualFrames() {
+        CarWithoutFrames car = new CarWithoutFrames();
+        TestTask task = runTwoCycles(car);
+        assertEquals(Integer.valueOf(2), task.value(1));
+        for (KangooSignals.Request request : KangooSignals.REQUESTS) {
+            assertTrue(request.data, count(car.requests(), request.data) > 0);
+        }
+        assertValue(task, 223, 5000);
+    }
+
+    //a request could wake it up
+    @Test
+    public void asksNothingIfTheBusIsSilent() {
+        CarWithoutFrames car = new CarWithoutFrames();
+        car.asleep = true;
+        TestTask task = runOneCycle(car);
+        assertEquals(Integer.valueOf(1), task.value(1));
+        assertTrue(car.requests().isEmpty());
+        assertTrue(car.commands.contains("atcf000"));
+    }
+
+    @Test
+    public void asksNothingWithoutTheFramesIfItIsSwitchedOff() {
+        CarWithoutFrames car = new CarWithoutFrames();
+        TestTask task = new TestTask(car);
+        task.askSilentCar = false;
+        task.doInBackground();
+        assertTrue(car.requests().isEmpty());
+        assertFalse(car.commands.contains("atcf000"));
+    }
+
+    //the app may be connected before the key is switched on, all values must not wait for the next minute then
+    @Test
+    public void readsAllValuesWhenTheCarWakesUp() {
+        final CarWithoutFrames car = new CarWithoutFrames();
+        car.missing.clear();
+        car.asleep = true;
+        final boolean[] silent = {false};
+        TestTask task = new TestTask(car) {
+            private int passes = 0;
+
+            @Override
+            void publishProgress(int indice, int dado) {
+                super.publishProgress(indice, dado);
+                //two passes with the car awake
+                if (indice == 0 && dado == 21 && !car.asleep && ++passes > 2) stop = true;
+            }
+
+            @Override
+            boolean endOfCycle() {
+                if (car.asleep) silent[0] = car.requests().isEmpty();
+                car.asleep = false;
+                return false;
+            }
+        };
+        task.doInBackground();
+        assertTrue(silent[0]);
+        assertEquals(Integer.valueOf(2), task.value(1));
+        for (KangooSignals.Request request : KangooSignals.REQUESTS) {
+            assertTrue(request.data, count(car.requests(), request.data) > 0);
+        }
+    }
+
+    //a car that sends 1F8 sleeps when it stops, it must not be kept awake
+    @Test
+    public void doesNotAskACarThatStoppedSendingItsFrames() {
+        final CarWithoutFrames car = new CarWithoutFrames();
+        car.missing.clear();
+        final int[] cycle = {0};
+        TestTask task = new TestTask(car) {
+            @Override
+            boolean endOfCycle() {
+                if (++cycle[0] == 1) car.missing.addAll(Arrays.asList("1F8", "42E"));
+                if (cycle[0] == 2) car.commands.clear();
+                return cycle[0] == 4;
+            }
+        };
+        task.doInBackground();
+        assertEquals(Integer.valueOf(1), task.value(1));
+        assertTrue(car.requests().isEmpty());
+        assertFalse(car.commands.contains("atcf000"));
+    }
+
+    @Test
+    public void stopsAskingWhenACarWithoutTheUsualFramesFallsAsleep() {
+        final CarWithoutFrames car = new CarWithoutFrames();
+        TestTask task = new TestTask(car) {
+            @Override
+            boolean endOfCycle() {
+                car.asleep = true;
+                return value(1) == 1;
+            }
+        };
+        task.doInBackground();
+        assertEquals(Integer.valueOf(1), task.value(1));
+    }
+
+    //****************************************************************************************
+    // Lost answers of what is hardly ever read
+    //****************************************************************************************
+
+    //an answer replaces the one of the car the first times a request is sent
+    private static TestElm withAnswer(final String request, final String replacement, final int times) {
+        return new TestElm() {
+            private int left = times;
+
+            @Override
+            String answer(String text) {
+                String answer = super.answer(text);
+                return text.startsWith(request) && left-- > 0 ? replacement : answer;
+            }
+        };
+    }
+
+    private static int journalValues(TestTask task) {
+        int count = 0;
+        for (int[] event : task.events) {
+            int position = event[0] - KangooSignals.EVENT_JOURNAL;
+            if (position >= 0 && position < Journal.FIRST_REFUSAL && event[1] != KangooValues.UNKNOWN) count++;
+        }
+        return count;
+    }
+
+    //lists of before and after a charge must never be mixed
+    @Test
+    public void showsTheJournalOnlyIfItIsComplete() {
+        //a lost request is repeated, so more than one answer has to be missing
+        List<List<String>> passes = new ArrayList<List<String>>();
+        TestTask task = runPasses(withAnswer("032233D7", "NO DATA\r\r>", 1000), passes, 8);
+        assertEquals(0, journalValues(task));
+        //it does not ask all the time
+        int tried = 0;
+        for (List<String> pass : passes) if (count(pass, "2233D4") > 0) tried++;
+        assertEquals(3, tried);
+        for (List<String> pass : passes) assertEquals(0, count(pass, "2233D8"));
+    }
+
+    @Test
+    public void readsTheJournalAgainAfterALostAnswer() {
+        //enough to lose the first attempt with all its repetitions
+        List<List<String>> passes = new ArrayList<List<String>>();
+        TestElm failing = withAnswer("032233D7", "NO DATA\r\r>", 1000);
+        runPasses(failing, passes, 2);
+        int repetitions = count(passes.get(1), "2233D7");
+        assertTrue(repetitions > 0);
+
+        passes.clear();
+        TestTask task = runPasses(withAnswer("032233D7", "NO DATA\r\r>", repetitions), passes, 4);
+        assertEquals(Journal.FIRST_REFUSAL, journalValues(task));
+        assertEquals(0, count(passes.get(1), "2233D8"));
+        assertEquals(1, count(passes.get(2), "2233D8"));
+        assertEquals(0, count(passes.get(3), "2233D4"));
+    }
+
+    //a car that does not know one of the lists still has the others
+    @Test
+    public void refusedListOfTheJournalStaysUnknown() {
+        List<List<String>> passes = new ArrayList<List<String>>();
+        TestTask task = runPasses(withAnswer("032233D7", "037F2231AAAAAAAA\r\r>", 1000), passes, 3);
+        assertEquals(Journal.FIRST_REFUSAL - Journal.CHARGES, journalValues(task));
+        assertEquals(0, count(passes.get(2), "2233D4"));
     }
 }
