@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Issues are public. Please leave out the vehicle identification number (VIN), the licence plate and addresses of adapters. The page "General" shows the whole VIN, so cover it on screenshots.
+        Issues are public. Please leave out the vehicle identification number (VIN), the licence plate and addresses of adapters. The page "General" shows the last four characters of the VIN, and the whole VIN after a tap on it. Do not attach a screenshot of the whole VIN.
         Do not operate the app while driving to reproduce a problem.
   - type: dropdown
     id: kind
