@@ -863,6 +863,17 @@ public class MainActivity extends AppCompatActivity implements ActionBar.TabList
             desligado.setVisible(true);
         }
 
+        //in the simulation the icons of the adapter status are blue, the shape still shows the state
+        if (ElmSimulation.isEnabled(this)) {
+            ligado.setIcon(R.drawable.status_sim_ok);
+            aviso.setIcon(R.drawable.status_sim_warning);
+            desligado.setIcon(R.drawable.status_sim_warning);
+        } else {
+            ligado.setIcon(R.mipmap.ic_car_ok);
+            aviso.setIcon(R.mipmap.ic_just_elm);
+            desligado.setIcon(R.mipmap.ic_not_connected);
+        }
+
 
         if (!hsm) {
             hsm_branco.setVisible(true);

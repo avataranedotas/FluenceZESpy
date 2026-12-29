@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapter status "connected" in the simulation: blue circle with a white check mark -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="26"
+    android:viewportHeight="26">
+    <path
+        android:fillColor="#29B6F6"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M13,1.5 A11.5,11.5 0 1,1 13,24.5 A11.5,11.5 0 1,1 13,1.5 Z" />
+    <path
+        android:fillColor="@null"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M7,13.5 L11,17.5 L19,9" />
+</vector>

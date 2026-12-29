@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adapter status "no car" or "not connected" in the simulation: blue triangle with a white mark -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="26"
+    android:viewportHeight="26">
+    <path
+        android:fillColor="#29B6F6"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:pathData="M13,2 L25,24 L1,24 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,9 H14.6 V17 H12 Z M12,19 H14.6 V21.6 H12 Z" />
+</vector>
